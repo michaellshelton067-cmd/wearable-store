@@ -1,0 +1,71 @@
+name: Verify V100 enterprise release
+on:
+  push:
+    branches: ['ops/contabo-ssh-reconnect']
+    paths: ['.github/workflows/enterprise-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  enterprise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and verify private enterprise stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create enterprise-ci >/dev/null
+          cleanup(){ docker rm -f ent-admin ent-db ent-store ent-redis >/dev/null 2>&1 || true; docker network rm enterprise-ci >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name ent-db --network enterprise-ci -e POSTGRES_USER=acceptance -e POSTGRES_PASSWORD=disposable -e POSTGRES_DB=wearable_catalog postgres:18 >/dev/null
+          docker run -d --name ent-redis --network enterprise-ci --network-alias redis redis:8.2 >/dev/null
+          for i in $(seq 1 30); do docker exec ent-db pg_isready -U acceptance -d wearable_catalog && break; sleep 2; done
+          docker exec ent-db pg_isready -U acceptance -d wearable_catalog
+          docker build -f ops/contabo/Dockerfile.admin -t ent-admin .
+          docker build -f ops/contabo/Dockerfile.storefront -t ent-store storefront
+          export TEST_TOKEN=$(openssl rand -hex 32)
+          export TEST_VIEWER=$(openssl rand -hex 32)
+          echo "::add-mask::$TEST_TOKEN"
+          echo "::add-mask::$TEST_VIEWER"
+          docker run -d --name ent-admin --network enterprise-ci --network-alias draft-admin.wearable.internal -p 127.0.0.1:4174:4174 -e ADMIN_MODE=contabo-private -e PORT=4174 -e DRAFT_STORAGE=postgres -e DATABASE_URL=postgresql://acceptance:disposable@ent-db:5432/wearable_catalog -e ADMIN_ACCESS_TOKEN="$TEST_TOKEN" -e ADMIN_VIEWER_TOKEN="$TEST_VIEWER" -e DRAFT_CATALOG_READ_ENABLED=true -e BUSINESS_RECORDS_ENABLED=true -e INTELLIGENCE_ENABLED=true -e ENTERPRISE_ENABLED=true -e ACCOUNT_SANDBOX_ENABLED=true -e PAYMENT_SANDBOX_ENABLED=true -e AGGREGATE_CACHE_ENABLED=true -e REDIS_URL=redis://redis:6379 ent-admin >/dev/null
+          docker run -d --name ent-store --network enterprise-ci -p 127.0.0.1:3000:3000 -e PORT=3000 -e PRIVATE_DEPLOYMENT=contabo -e DRAFT_CATALOG_URL=http://draft-admin.wearable.internal:4174/api/internal/catalog ent-store >/dev/null
+          for i in $(seq 1 60); do if curl -fsS http://127.0.0.1:4174/healthz >/dev/null && curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null; then break; fi; sleep 2; done
+          curl -fsS http://127.0.0.1:3000/api/healthz
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:4174/api/admin/';
+          const headers={Authorization:'Bearer '+process.env.TEST_TOKEN,'Content-Type':'application/json'};
+          async function call(path,method='GET',body,status=200,auth=headers){const r=await fetch(base+path,{method,headers:auth,...(body?{body:JSON.stringify(body)}:{})});assert.equal(r.status,status,path);return r.json();}
+          const config=await call('enterprise');assert.equal(config.enabled,true);assert.equal(config.external_actions,false);
+          const c=await call('catalog');assert.equal(c.count,48);
+          const p=await call('enterprise-preview/procurement','POST',{sku:c.rows[0].sku,on_hand:1,target_units:10,inbound_units:2,supplier_units:5,unit_cost_cents:1000,budget_cents:3000});assert.equal(p.proposed_units,3);assert.equal(p.submit_enabled,false);
+          const event={kind:'inventory.review_requested',reference:'CI-REF',key:'CI-ONE'};
+          const a=await call('enterprise/events','POST',event,201);const b=await call('enterprise/events','POST',event,201);assert.equal(a.id,b.id);
+          const processed=await call('enterprise/process-next','POST');assert.equal(processed.event.state,'processed');
+          assert.equal((await call('enterprise/process-next','POST')).event,null);
+          await call('enterprise/support','POST',{reference:'CASE-1',category:'returns',summary:'Synthetic test case'},201);
+          const updated=await call('enterprise/support/CASE-1','PATCH',{revision:0,state:'in_review'});assert.equal(updated.revision,1);
+          await call('enterprise/support/CASE-1','PATCH',{revision:0,state:'closed'},409);
+          const closed=await call('enterprise/support/CASE-1','PATCH',{revision:1,state:'closed'});assert.equal(closed.refund_enabled,false);
+          const x={experiment:'EXP-1',anonymous_reference:'CI-SUBJECT'};
+          const v=await call('enterprise/assign','POST',x);const v2=await call('enterprise/assign','POST',x);assert.equal(v.variant,v2.variant);
+          const report=await call('enterprise/overview');assert.equal(report.cases[0].state,'closed');assert.equal(report.experiments[0].count,1);
+          await call('enterprise/overview','GET',null,403,{Authorization:'Bearer '+process.env.TEST_VIEWER});
+          await call('enterprise-preview/supplier-feed','POST',null,503);
+          const store=await fetch('http://127.0.0.1:3000/api/healthz');assert.equal(store.status,200);assert.equal((await store.json()).checkout_available,false);
+          console.log('PASS: enterprise events, support, experiments, procurement, scoped access and private storefront');
+          JS
+          docker exec ent-db pg_dump -U acceptance -d wearable_catalog -Fc > /tmp/ent.dump
+          docker exec ent-db createdb -U acceptance enterprise_recovery
+          docker exec -i ent-db pg_restore -U acceptance -d enterprise_recovery --exit-on-error < /tmp/ent.dump
+          diff <(docker exec ent-db pg_dump -U acceptance -d wearable_catalog --data-only --inserts | grep '^INSERT INTO' | sort) <(docker exec ent-db pg_dump -U acceptance -d enterprise_recovery --data-only --inserts | grep '^INSERT INTO' | sort)
+          rm -f /tmp/ent.dump
+          echo 'PASS: full isolated catalog, business, sandbox, intelligence and enterprise database recovery'
+      - name: Dependency vulnerability audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm ent-admin npm audit --omit=dev --audit-level=high
