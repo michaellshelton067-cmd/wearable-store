@@ -1,0 +1,5 @@
+# V24 provider initialization
+
+The exact V17 tested lockfiles and Payload migration were committed by the V23 artifact verification job. The one-time initializer runs locked installs and provider migration commands on the existing private Railway admin runtime, never the catalog database. It verifies database identity and role, requires an empty target, runs Medusa's idempotent draft seed twice, checks 48 unique draft variants, and verifies the Payload SEO table. It does not enable publication, inventory, checkout or a hosted CMS. Child processes receive only the selected provider's database URL, temporary command-only secrets, and private Redis where needed; no credentials or raw command output are logged. If an initialization command fails after making changes, inspect the target; do not retry automatically against a nonempty database.
+
+Use PROVIDER_INIT_APPROVED=true and the intended provider's secure DATABASE_URL variable. Remove the predeploy command after use. No new Railway services or subscriptions; current trial credits are not a sustainable hosting guarantee. Actual provider runtime hosting and stable runtime secrets are separate release steps.
