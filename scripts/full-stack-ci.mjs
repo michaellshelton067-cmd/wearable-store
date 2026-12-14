@@ -93,6 +93,12 @@ try{
  assert.equal(afterOutage.draft_subtotal_cents,24690);
  assert.equal(afterOutage.checkout_available,false);
  console.log('Admin outage safety and restart recovery verified');
+ for(const items of [[],[{id:'gold',size:6,qty:-1}],[{id:'gold',size:6,qty:1.5}],[{id:'not-a-product',size:6,qty:1}]]){
+  const invalid=await fetch(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items}),signal:AbortSignal.timeout(12000)});
+  assert.ok(invalid.status<500,'Invalid cart must not crash quote API');
+  if(invalid.ok){const result=await invalid.json();assert.equal(result.checkout_available,false);assert.equal(result.inventory_verified,false);}
+ }
+ console.log('Malformed cart requests cannot enable checkout');
  const backupDir=mkdtempSync(join(tmpdir(),'wearable-ci-backup-'));
  const backup=join(backupDir,'catalog.dump');
  const restoredDb='wearable_catalog_restore_ci';
