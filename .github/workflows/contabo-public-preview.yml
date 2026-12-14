@@ -1,0 +1,60 @@
+name: Deploy public reference storefront preview to existing VPS
+on:
+  push:
+    branches: ['ops/contabo-ssh-reconnect']
+    paths: ['.github/workflows/contabo-public-preview.yml']
+permissions:
+  contents: read
+concurrency:
+  group: wearable-public-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Deploy only public reference storefront, no private credentials
+        shell: bash
+        env:
+          SSHPASS: ${{ secrets.CONTABO_TEMP_ROOT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SSHPASS"
+          host=176.57.188.79
+          known=$(mktemp)
+          trap 'rm -f "$known"' EXIT
+          ssh-keyscan -T 10 -t ed25519 "$host" > "$known" 2>/dev/null
+          test "$(ssh-keygen -lf "$known" -E sha256 | awk '{print $2}')" = 'SHA256:Brss8IQzNxUnW1H96logoAw9tC6XJvNM4a+nu8FcFQ8'
+          command -v sshpass >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq sshpass; }
+          remote(){ sshpass -e ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known" -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no "root@$host" "$@"; }
+          remote 'set -eu; install -d -m 700 /opt/wearable-public-preview; test ! -e /opt/wearable-public-preview/source || test -d /opt/wearable-public-preview/source'
+          git archive --format=tar HEAD storefront ops/contabo/Dockerfile.storefront | remote 'set -eu; d=/opt/wearable-public-preview/source; mkdir -p "$d"; tar -xf - -C "$d"'
+          echo 'PASS: latest storefront source transferred'
+          remote 'bash -se' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/wearable-public-preview/source
+          docker build -f ops/contabo/Dockerfile.storefront -t wearable-public-preview:v100 storefront
+          echo 'PASS: latest storefront built and tested'
+          docker network inspect wearable-public-preview >/dev/null 2>&1 || docker network create wearable-public-preview >/dev/null
+          if docker container inspect wearable-public-preview-candidate >/dev/null 2>&1; then docker rm -f wearable-public-preview-candidate >/dev/null; fi
+          docker run -d --name wearable-public-preview-candidate --network wearable-public-preview --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /app/.next/cache:rw,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges --memory=768m --cpus=1.5 -e NODE_ENV=production -e PUBLIC_CATALOG_PREVIEW=true -p 127.0.0.1:18081:3000 wearable-public-preview:v100 node node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port 3000 >/dev/null
+          cleanup(){ docker rm -f wearable-public-preview-candidate >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          for i in $(seq 1 45); do if curl -fsS --max-time 4 http://127.0.0.1:18081/api/healthz >/dev/null; then break; fi; sleep 2; done
+          curl -fsS http://127.0.0.1:18081/api/healthz | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"]=="ready" and d["variants"]==48 and d["checkout_available"] is False and d["catalog"]=="bundled-reference"'
+          curl -fsS http://127.0.0.1:18081/ > /tmp/wearable-preview-html
+          grep -q 'Find your finish' /tmp/wearable-preview-html
+          curl -fsS -H 'Content-Type: application/json' -d '{"items":[{"id":"gold","size":6,"qty":1}]}' http://127.0.0.1:18081/api/preview/quote | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["checkout_available"] is False and d["inventory_verified"] is False and d["price_source"]=="bundled-reference"'
+          echo 'PASS: candidate catalog, quote and checkout safeguards'
+          if docker container inspect wearable-public-preview >/dev/null 2>&1; then echo 'Existing public preview preserved; refusing replacement without release switch'; exit 1; fi
+          if ss -ltnH 'sport = :18080' | grep -q .; then echo 'Preview port already occupied'; exit 1; fi
+          docker run -d --name wearable-public-preview --network wearable-public-preview --restart unless-stopped --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /app/.next/cache:rw,nosuid,size=128m --cap-drop ALL --security-opt no-new-privileges --memory=768m --cpus=1.5 -e NODE_ENV=production -e PUBLIC_CATALOG_PREVIEW=true -p 0.0.0.0:18080:3000 wearable-public-preview:v100 node node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port 3000 >/dev/null
+          for i in $(seq 1 30); do if curl -fsS --max-time 4 http://127.0.0.1:18080/api/healthz >/dev/null; then echo 'PASS: public preview container healthy on VPS'; exit 0; fi; sleep 2; done
+          docker rm -f wearable-public-preview >/dev/null
+          echo 'Public preview failed local health check; removed'
+          exit 1
+          REMOTE
+          curl --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 20 -fsS "http://$host:18080/api/healthz" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"]=="ready" and d["checkout_available"] is False and d["variants"]==48; print("PASS: externally reachable reference storefront")'
