@@ -34,7 +34,7 @@ jobs:
           done
           docker exec provider-db pg_isready -U build -d "wearable_$PROVIDER"
           docker build --network host -f "ops/contabo/Dockerfile.$PROVIDER" -t "wearable-$PROVIDER:contabo-test" "providers/$PROVIDER"
-          url="postgresql://build:build@db:5432/wearable_$PROVIDER"
+          url="postgresql://build:build@db:5432/wearable_$PROVIDER?sslmode=disable"
           image="wearable-$PROVIDER:contabo-test"
           if [ "$PROVIDER" = medusa ]; then
             args=(--network provider-test -e DATABASE_URL="$url" -e REDIS_URL=redis://redis:6379 -e JWT_SECRET=disposable-test-jwt-secret-0000000000 -e COOKIE_SECRET=disposable-test-cookie-secret-0000000 -e ALLOW_DRAFT_SEED=true)
