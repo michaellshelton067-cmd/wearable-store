@@ -1,0 +1,42 @@
+import {spawn} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
+import assert from 'node:assert/strict';
+if(process.env.CI!=='true'||process.env.STACK_CI_TEST!=='true'||process.env.RAILWAY_ENVIRONMENT_ID)throw Error('Disposable CI only');
+const adminToken='a'.repeat(64),medusaToken='disposable-ci-stack-read-token-000000000';
+const db=name=>'postgresql://ci:disposable_ci_only@127.0.0.1:5432/'+name;
+const base={...process.env,NODE_ENV:'production',NEXT_TELEMETRY_DISABLED:'1'};
+const children=[];
+function start(dir,args,env){
+ const c=spawn(process.execPath,args,{cwd:dir,env:{...base,...env},stdio:'inherit'});children.push(c);return c;
+}
+const admin='http://draft-admin.railway.internal:8080',medusa='http://medusa.railway.internal:9000',cms='http://payload.railway.internal:3001',store='http://127.0.0.1:3180';
+async function ready(url,child){for(let i=0;i<90;i++){if(child.exitCode!==null)throw Error('Provider exited: '+url);try{const r=await fetch(url,{signal:AbortSignal.timeout(2000)});await r.text();if(r.ok)return;}catch{}await delay(1000);}throw Error('Service not ready: '+url);}
+const auth={Authorization:'Bearer '+adminToken,'Content-Type':'application/json'};
+async function json(url,opts={}){const r=await fetch(url,{...opts,signal:AbortSignal.timeout(12000)});assert.equal(r.status,200,url+' returned '+r.status);return r.json();}
+try{
+ const m=start('providers/medusa/.medusa/server',['node_modules/.bin/medusa','start'],{DATABASE_URL:db('wearable_medusa'),REDIS_URL:'redis://127.0.0.1:6379',JWT_SECRET:'disposable-build-only-jwt-0000000000',COOKIE_SECRET:'disposable-build-only-cookie-00000000',STORE_CORS:store,ADMIN_CORS:admin,AUTH_CORS:admin,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PORT:'9000'});
+ const c=start('providers/payload',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3001'],{DATABASE_URL:db('wearable_payload'),PAYLOAD_SECRET:'disposable-payload-ci-only-secret-000000'});
+ await Promise.all([ready(medusa+'/health',m),ready(cms+'/api/healthz',c)]);
+ const a=start('.',['admin-server.mjs'],{ADMIN_MODE:'railway-private',PORT:'8080',RAILWAY_PRIVATE_DOMAIN:'draft-admin.railway.internal',ADMIN_ACCESS_TOKEN:adminToken,DRAFT_STORAGE:'postgres',DATABASE_URL:db('wearable_catalog'),DRAFT_CATALOG_READ_ENABLED:'true',MEDUSA_INTERNAL_URL:medusa,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readFileSync('/tmp/wearable-ci-payload-key','utf8')});
+ await ready(admin+'/healthz',a);
+ const sf=start('storefront',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3180'],{DRAFT_CATALOG_URL:admin+'/api/internal/catalog'});
+ await ready(store+'/api/healthz',sf);
+ const w=await json(admin+'/api/admin/workspace',{headers:auth});
+ assert.ok(w.integrations.some(x=>x.name==='Medusa'&&x.runtime_verified&&x.matched_variants===48&&x.reconciled));
+ assert.ok(w.integrations.some(x=>x.name==='Payload CMS'&&x.runtime_verified&&x.editorial_records===1));
+ assert.equal((await fetch(admin+'/api/admin/workspace')).status,401);
+ assert.equal((await fetch(medusa+'/internal/catalog')).status,401);
+ const anonymous=await fetch(cms+'/api/seo-pages');assert.ok([401,403].includes(anonymous.status));
+ const pages=await json(admin+'/api/admin/editorial',{headers:auth});
+ const gold=pages.find(p=>p.page_id==='gold');assert.ok(gold);
+ await json(admin+'/api/admin/editorial/gold',{method:'PATCH',headers:auth,body:JSON.stringify({revision:gold.revision,title:'Integration fixture title',description:'Integration fixture description',keyword:'',review_note:'Integration fixture review'})});
+ const plan=await json(admin+'/api/admin/editorial/sync-preview',{headers:auth});
+ assert.equal(plan.unchanged.length,1);assert.equal(plan.creates.length,0);assert.equal(plan.blocked.length,5);
+ const rendered=await fetch(store+'/oura-ring-5/gold');assert.equal(rendered.status,200);assert.match(rendered.headers.get('x-robots-tag')||'',/noindex/);const html=await rendered.text();assert.ok(html.includes('Integration fixture title'));assert.ok(!html.includes('Integration fixture review'));
+ const variants=await json(admin+'/api/admin/catalog',{headers:auth});const variant=variants.rows.find(v=>v.sku==='OR5-GOLD-6');assert.ok(variant);
+ await json(admin+'/api/admin/variants/OR5-GOLD-6',{method:'PATCH',headers:auth,body:JSON.stringify({revision:variant.revision,retail_price_cents:12345,source_note:'Disposable CI price fixture'})});
+ const quote=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
+ assert.equal(quote.draft_subtotal_cents,24690);assert.equal(quote.price_source,'postgresql-draft');assert.equal(quote.checkout_available,false);assert.equal(quote.inventory_verified,false);
+ console.log('Full stack verified: real Medusa and Payload HTTP, PostgreSQL admin edits, CMS comparison, storefront editorial and current-price quote, anonymous denial, checkout disabled');
+}finally{for(const c of children.reverse())c.kill('SIGTERM');}

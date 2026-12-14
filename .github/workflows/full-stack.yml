@@ -1,0 +1,83 @@
+name: Verify connected commerce stack
+on:
+  push:
+    branches: ['dev/full-stack-integration']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: wearable_medusa
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:8.2
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      STACK_CI_TEST: 'true'
+      NEXT_TELEMETRY_DISABLED: '1'
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Create disposable databases and local host aliases
+        run: |
+          export PGPASSWORD=disposable_ci_only
+          psql -h 127.0.0.1 -U ci -d wearable_medusa -v ON_ERROR_STOP=1 -c 'CREATE DATABASE wearable_payload'
+          psql -h 127.0.0.1 -U ci -d wearable_medusa -v ON_ERROR_STOP=1 -c 'CREATE DATABASE wearable_catalog'
+          echo '127.0.0.1 draft-admin.railway.internal medusa.railway.internal payload.railway.internal' | sudo tee -a /etc/hosts
+      - run: npm install --no-package-lock --no-audit --no-fund
+      - run: npm test
+      - name: Prepare isolated Medusa runtime
+        working-directory: providers/medusa
+        env:
+          DATABASE_URL: postgres://ci:disposable_ci_only@127.0.0.1:5432/wearable_medusa
+          REDIS_URL: redis://127.0.0.1:6379
+          JWT_SECRET: disposable-build-only-jwt-0000000000
+          COOKIE_SECRET: disposable-build-only-cookie-00000000
+          STORE_CORS: http://127.0.0.1:3180
+          ADMIN_CORS: http://draft-admin.railway.internal:8080
+          AUTH_CORS: http://draft-admin.railway.internal:8080
+          ALLOW_DRAFT_SEED: 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm run migrate
+          npm run seed:drafts
+          ln -s "$(pwd)/node_modules" .medusa/server/node_modules
+      - name: Prepare isolated Payload runtime
+        working-directory: providers/payload
+        env:
+          DATABASE_URL: postgres://ci:disposable_ci_only@127.0.0.1:5432/wearable_payload
+          PAYLOAD_SECRET: disposable-payload-ci-only-secret-000000
+        run: |
+          npm ci --no-audit --no-fund
+          npm run migrate
+          npm run payload -- run scripts/seed-integration-ci.mjs
+          npm run build
+      - name: Build storefront
+        working-directory: storefront
+        run: |
+          npm install --no-package-lock --no-audit --no-fund
+          npm test
+          npm run build
+      - name: Verify actual connected HTTP services
+        run: node scripts/full-stack-ci.mjs
+      - name: Remove disposable fixture key
+        if: always()
+        run: rm -f /tmp/wearable-ci-payload-key
