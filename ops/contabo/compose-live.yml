@@ -1,0 +1,67 @@
+# Private staging only. Supply real scoped secrets through protected environment files.
+# No external proxy integration, no public host bindings, no payment or publication.
+services:
+  admin:
+    image: wearable-admin:contabo-release
+    env_file: ./secrets/admin.env
+    environment:
+      ADMIN_MODE: contabo-private
+      PORT: "4174"
+      DRAFT_STORAGE: postgres
+      DRAFT_CATALOG_READ_ENABLED: "true"
+      CATALOG_WRITES_PAUSED: "true"
+    ports: ["127.0.0.1:4174:4174"]
+    networks:
+      private:
+        aliases: [draft-admin.wearable.internal]
+    restart: unless-stopped
+    mem_limit: 768m
+    security_opt: [no-new-privileges:true]
+  storefront:
+    image: wearable-storefront:contabo-release
+    environment:
+      PORT: "3000"
+      PRIVATE_DEPLOYMENT: contabo
+      DRAFT_CATALOG_URL: http://draft-admin.wearable.internal:4174/api/internal/catalog
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [private]
+    restart: unless-stopped
+    mem_limit: 1536m
+    security_opt: [no-new-privileges:true]
+  medusa:
+    image: wearable-medusa:contabo-release
+    env_file: ./secrets/medusa.env
+    environment:
+      NODE_ENV: production
+      REDIS_URL: redis://redis:6379
+      PORT: "9000"
+      STORE_CORS: http://127.0.0.1:3000
+      ADMIN_CORS: http://127.0.0.1:9000
+      AUTH_CORS: http://127.0.0.1:9000
+    networks: [private]
+    depends_on: [redis]
+    restart: unless-stopped
+    mem_limit: 1536m
+    security_opt: [no-new-privileges:true]
+  payload:
+    image: wearable-payload:contabo-release
+    env_file: ./secrets/payload.env
+    environment:
+      NODE_ENV: production
+    ports: ["127.0.0.1:3001:3000"]
+    networks: [private]
+    restart: unless-stopped
+    mem_limit: 1536m
+    security_opt: [no-new-privileges:true]
+  redis:
+    image: redis:8.2
+    command: ["redis-server","--appendonly","yes","--maxmemory","192mb","--maxmemory-policy","noeviction"]
+    volumes: ["redis-data:/data"]
+    networks: [private]
+    restart: unless-stopped
+    mem_limit: 256m
+networks:
+  private:
+    driver: bridge
+volumes:
+  redis-data:
