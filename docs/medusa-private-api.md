@@ -1,0 +1,3 @@
+# Medusa private API integration
+
+The live Neon import is complete: 48 matching SKUs, six draft products, zero missing or unexpected variants and no published products. Both seeds passed; the clean admin deployment succeeded with initialization disabled. Add a private token-authenticated read-only Medusa summary endpoint, not a Store API listing that excludes drafts. The core admin validates its response without exposing tokens or raw product records. Provider CI tests the compiled API and anonymous denial against disposable PostgreSQL and Redis. Do not publish products, turn on checkout, or start new metered services. Persistent Medusa hosting remains a separate decision under the strict zero-cost requirement; Railway trial credits are not a permanent free runtime.

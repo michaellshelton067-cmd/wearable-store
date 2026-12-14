@@ -14,6 +14,15 @@ async function readJSON(url,headers,fetchImpl){
  return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
 async function medusa(env,fetchImpl){
+ if(env.MEDUSA_INTERNAL_READ_TOKEN){
+  try{
+   if(env.MEDUSA_INTERNAL_READ_TOKEN.length<32)throw Error('Invalid token');
+   const url=new URL('/internal/catalog',baseURL(env.MEDUSA_INTERNAL_URL));
+   const d=await readJSON(url,{Authorization:'Bearer '+env.MEDUSA_INTERNAL_READ_TOKEN},fetchImpl);
+   if(d.status!=='ready'||d.checkout_available!==false||d.expected_variants!==knownSkus.size||!['matched_variants','duplicate_variants','unexpected_variants','product_groups'].every(k=>Number.isSafeInteger(d[k])&&d[k]>=0)||d.matched_variants>knownSkus.size)throw Error('Invalid draft summary');
+   return {name:'Medusa',status:'connected_read_only',runtime_verified:true,matched_variants:d.matched_variants,expected_variants:knownSkus.size,reconciled:d.matched_variants===knownSkus.size&&d.duplicate_variants===0&&d.unexpected_variants===0&&d.product_groups===6};
+  }catch{return {name:'Medusa',status:'unavailable',runtime_verified:false};}
+ }
  if(!env.MEDUSA_INTERNAL_URL&&!env.MEDUSA_PUBLISHABLE_KEY)return {name:'Medusa',status:'not_connected'};
  try{
   if(!env.MEDUSA_PUBLISHABLE_KEY)throw Error('Missing key');
