@@ -1,5 +1,6 @@
 name: Verify V100 enterprise release
 on:
+  workflow_call:
   push:
     branches: ['ops/contabo-ssh-reconnect']
     paths: ['.github/workflows/enterprise-acceptance.yml']
