@@ -28,6 +28,12 @@ try{
  assert.ok(w.integrations.some(x=>x.name==='Payload CMS'&&x.runtime_verified&&x.editorial_records===1));
  assert.equal((await fetch(admin+'/api/admin/workspace')).status,401);
  assert.equal((await fetch(medusa+'/internal/catalog')).status,401);
+ for(const token of ['invalid-ci-token','a'.repeat(63),'a'.repeat(65)]){
+  assert.equal((await fetch(admin+'/api/admin/workspace',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(12000)})).status,401);
+ }
+ assert.equal((await fetch(medusa+'/internal/catalog',{headers:{Authorization:'Bearer invalid-ci-token'},signal:AbortSignal.timeout(12000)})).status,401);
+ const deniedEdit=await fetch(admin+'/api/admin/editorial/gold',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'Unauthorized fixture'}),signal:AbortSignal.timeout(12000)});
+ assert.equal(deniedEdit.status,401);
  const anonymous=await fetch(cms+'/api/seo-pages');assert.ok([401,403].includes(anonymous.status));
  const pages=await json(admin+'/api/admin/editorial',{headers:auth});
  const gold=pages.find(p=>p.page_id==='gold');assert.ok(gold);
