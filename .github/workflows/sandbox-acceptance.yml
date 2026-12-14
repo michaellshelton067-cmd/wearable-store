@@ -1,0 +1,71 @@
+name: Verify sandbox commerce persistence and security
+on:
+  push:
+    branches: ['ops/contabo-ssh-reconnect']
+    paths: ['.github/workflows/sandbox-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify isolated sandbox and account database
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create sandbox-ci >/dev/null
+          cleanup(){ docker rm -f sandbox-admin sandbox-db >/dev/null 2>&1 || true; docker network rm sandbox-ci >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name sandbox-db --network sandbox-ci -e POSTGRES_USER=acceptance -e POSTGRES_PASSWORD=disposable -e POSTGRES_DB=wearable_catalog postgres:18 >/dev/null
+          for i in $(seq 1 30); do docker exec sandbox-db pg_isready -U acceptance -d wearable_catalog && break; sleep 2; done
+          docker exec sandbox-db pg_isready -U acceptance -d wearable_catalog
+          docker build -f ops/contabo/Dockerfile.admin -t sandbox-admin .
+          export TEST_TOKEN=$(openssl rand -hex 32)
+          export TEST_WEBHOOK=whsec_$(openssl rand -hex 32)
+          echo "::add-mask::$TEST_TOKEN"
+          echo "::add-mask::$TEST_WEBHOOK"
+          docker run -d --name sandbox-admin --network sandbox-ci -p 127.0.0.1:4174:4174 -e ADMIN_MODE=contabo-private -e PORT=4174 -e DRAFT_STORAGE=postgres -e DATABASE_URL=postgresql://acceptance:disposable@sandbox-db:5432/wearable_catalog -e ADMIN_ACCESS_TOKEN="$TEST_TOKEN" -e BUSINESS_RECORDS_ENABLED=true -e ACCOUNT_SANDBOX_ENABLED=true -e PAYMENT_SANDBOX_ENABLED=true -e STRIPE_TEST_WEBHOOK_SECRET="$TEST_WEBHOOK" sandbox-admin >/dev/null
+          for i in $(seq 1 60); do if curl -fsS http://127.0.0.1:4174/healthz >/dev/null; then break; fi; sleep 2; done
+          curl -fsS http://127.0.0.1:4174/healthz
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHmac} from 'node:crypto';
+          const base='http://127.0.0.1:4174';
+          const auth={Authorization:'Bearer '+process.env.TEST_TOKEN,'Content-Type':'application/json'};
+          const call=async(path,method='GET',data,headers=auth,status=200)=>{const r=await fetch(base+path,{method,headers,...(data?{body:JSON.stringify(data)}:{})});assert.equal(r.status,status);return r.json();};
+          for(const reference of ['TEST-C1','TEST-C2'])await call('/api/admin/records/customer','POST',{reference,segment:'retail',consent:'unknown'},auth,201);
+          const first=await call('/api/admin/account-session','POST',{customer_reference:'TEST-C1'});
+          const second=await call('/api/admin/account-session','POST',{customer_reference:'TEST-C2'});
+          const a={Authorization:'Bearer '+first.token,'Content-Type':'application/json'};
+          const b={Authorization:'Bearer '+second.token,'Content-Type':'application/json'};
+          assert.equal((await call('/api/sandbox/account','GET',null,a)).reference,'TEST-C1');
+          assert.equal((await call('/api/sandbox/account','GET',null,b)).reference,'TEST-C2');
+          await call('/api/sandbox/account','GET',null,{},401);
+          await call('/api/admin/records/customer','GET',null,a,401);
+          const review=await call('/api/sandbox/review','POST',{product_id:'gold',rating:4,review_text:'Synthetic acceptance review'},a,201);
+          assert.equal(review.state,'pending');assert.equal(review.public,false);
+          await call('/api/sandbox/review','POST',{product_id:'gold',rating:5,review_text:'Duplicate test'},a,409);
+          const list=await call('/api/admin/reviews');assert.equal(list.items.length,1);assert.equal(list.publication_enabled,false);
+          const moderated=await call('/api/admin/reviews/'+review.id,'PATCH',{state:'approved_internal'});assert.equal(moderated.public,false);
+          console.log('PASS: scoped account sessions, private reviews and moderation');
+          const event={id:'evt_acceptance',type:'checkout.session.completed',livemode:false,data:{object:{id:'cs_test_acceptance'}}};
+          const raw=JSON.stringify(event),t=Math.floor(Date.now()/1000);
+          const sign=(body)=>'t='+t+',v1='+createHmac('sha256',process.env.TEST_WEBHOOK).update(t+'.').update(body).digest('hex');
+          const send=async(body,signature,status)=>{const r=await fetch(base+'/api/sandbox/stripe-webhook',{method:'POST',headers:{'Content-Type':'application/json','Stripe-Signature':signature},body});assert.equal(r.status,status);return r.json();};
+          assert.equal((await send(raw,sign(raw),200)).duplicate,false);
+          assert.equal((await send(raw,sign(raw),200)).duplicate,true);
+          await send(raw+' ',sign(raw),400);
+          const live=JSON.stringify({...event,livemode:true});await send(live,sign(live),400);
+          console.log('PASS: raw signature checks, persistent deduplication and live-event rejection');
+          await call('/api/admin/sandbox-checkout','POST',{reference:'TEST-CHECKOUT',items:[{id:'gold',size:6,qty:1}]},auth,500);
+          await call('/api/admin/sandbox-email','POST',{reference:'TEST-EMAIL',template:'order_confirmation'},auth,503);
+          console.log('PASS: missing provider credentials prevent external checkout and email');
+          JS
+          docker exec sandbox-db psql -U acceptance -d wearable_catalog -Atc "SELECT count(*) FROM wearable_draft.sandbox_events" | grep -x 1
+          docker exec sandbox-db psql -U acceptance -d wearable_catalog -Atc "SELECT count(*) FROM wearable_draft.product_reviews" | grep -x 1
+          docker exec sandbox-db psql -U acceptance -d wearable_catalog -Atc "SELECT count(*) FROM wearable_draft.account_sessions WHERE token_hash ~ '^[0-9a-f]{64}$'" | grep -x 2
+          echo 'PASS: sandbox records persisted, no raw session tokens stored'
