@@ -54,5 +54,27 @@ try{
  const after=await json(admin+'/api/admin/catalog',{headers:auth});
  assert.equal(after.rows.find(v=>v.sku==='OR5-GOLD-6').retail_price_cents,12345);
  console.log('Concurrent quote consistency and non-mutation verified');
+ const timings=[];
+ for(let batch=0;batch<10;batch++){
+  await Promise.all(Array.from({length:12},async()=>{
+   const started=performance.now();
+   const q=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
+   assert.equal(q.draft_subtotal_cents,24690);
+   assert.equal(q.checkout_available,false);
+   assert.equal(q.inventory_verified,false);
+   timings.push(performance.now()-started);
+  }));
+ }
+ timings.sort((a,b)=>a-b);
+ console.log(JSON.stringify({test:'bounded-quote-load',requests:timings.length,concurrency:12,p50_ms:Math.round(timings[59]),p95_ms:Math.round(timings[113]),max_ms:Math.round(timings[119])}));
+ const stopped=new Promise(resolve=>sf.once('exit',resolve));
+ sf.kill('SIGTERM');
+ await Promise.race([stopped,delay(10000).then(()=>{if(sf.exitCode===null&&sf.signalCode===null)throw Error('Storefront shutdown timed out');})]);
+ const restarted=start('storefront',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3180'],{DRAFT_CATALOG_URL:admin+'/api/internal/catalog',PORT:'3180',RAILWAY_PRIVATE_DOMAIN:'storefront.railway.internal'});
+ await ready(store+'/api/healthz',restarted);
+ const recovered=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
+ assert.equal(recovered.draft_subtotal_cents,24690);
+ assert.equal(recovered.checkout_available,false);
+ console.log('Storefront restart and persisted pricing verified');
  console.log('Full stack verified: real Medusa and Payload HTTP, PostgreSQL admin edits, CMS comparison, storefront editorial and current-price quote, anonymous denial, checkout disabled');
 }finally{for(const c of children.reverse())c.kill('SIGTERM');}
