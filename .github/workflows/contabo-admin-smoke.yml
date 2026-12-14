@@ -1,0 +1,68 @@
+name: Contabo private admin build and smoke test
+on:
+  push:
+    branches: ['dev/v29-contabo-bridge']
+    paths: ['.github/workflows/contabo-admin-smoke.yml']
+permissions:
+  contents: read
+concurrency:
+  group: contabo-bootstrap
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 974a1f4aaf8ada1c826d54616d81caaac67589d2
+          persist-credentials: false
+      - name: Transfer and build isolated administration candidate
+        env:
+          SSHPASS: ${{ secrets.CONTABO_TEMP_ROOT_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SSHPASS"
+          if ! command -v sshpass >/dev/null; then sudo apt-get update -qq; sudo apt-get install -y -qq sshpass; fi
+          umask 077
+          temp=$(mktemp -d)
+          trap 'rm -rf "$temp"' EXIT
+          timeout 15 ssh-keyscan -T 8 -t ed25519 176.57.188.79 > "$temp/known_hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$temp/known_hosts" | awk '{print $2}' | sort -u)" = 'SHA256:Brss8IQzNxUnW1H96logoAw9tC6XJvNM4a+nu8FcFQ8'
+          sshargs=(-T -o ConnectTimeout=12 -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password -o PubkeyAuthentication=no -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/known_hosts")
+          git archive HEAD package.json admin-server.mjs src admin tests scripts > "$temp/source.tar"
+          # All inputs are tracked repository files. No database URL, app token, or real catalog data is copied.
+          sshpass -e ssh "${sshargs[@]}" root@176.57.188.79 'set -eu; install -d -m 0700 /opt/wearable-staging /opt/wearable-staging/releases; d=/opt/wearable-staging/releases/974a1f4-smoke; test ! -e "$d"; install -d -m 0700 "$d"; tar -xf - -C "$d"' < "$temp/source.tar"
+          sshpass -e ssh "${sshargs[@]}" root@176.57.188.79 'bash -se' <<'REMOTE'
+          set -euo pipefail
+          d=/opt/wearable-staging/releases/974a1f4-smoke
+          cd "$d"
+          cat > Dockerfile <<'DOCKER'
+          FROM node:22-bookworm-slim
+          WORKDIR /app
+          COPY package.json ./
+          RUN npm install --no-audit --no-fund --ignore-scripts
+          COPY . .
+          RUN mkdir -p /app/.local-data && chown -R node:node /app
+          USER node
+          RUN npm test
+          ENV ADMIN_PORT=4174 ADMIN_MODE=local
+          CMD ["node","admin-server.mjs"]
+          DOCKER
+          docker build --tag wearable-admin:974a1f4-smoke .
+          # Isolated candidate, no published ports, no Neon credentials, no changes to Coolify.
+          name=wearable-admin-smoke-974a1f4
+          docker run -d --name "$name" --network none --memory 768m --cpus 1 --read-only --tmpfs /app/.local-data:rw,uid=1000,gid=1000,mode=0700 --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges wearable-admin:974a1f4-smoke >/dev/null
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if docker exec "$name" node -e 'Promise.all([fetch("http://127.0.0.1:4174/"),fetch("http://127.0.0.1:4174/api/admin/catalog")]).then(([a,b])=>process.exit(a.status===200&&b.status===401?0:1)).catch(()=>process.exit(1))'; then
+              echo 'PASS: private admin HTML responds, unauthorized catalog requests denied.'
+              docker image inspect wearable-admin:974a1f4-smoke --format 'Candidate image: {{.Id}}'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Admin candidate failed smoke test; no runtime logs printed because local mode logs a token.'
+          exit 1
+          REMOTE
