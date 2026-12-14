@@ -1,4 +1,5 @@
 import {readFile} from 'node:fs/promises';
+import {businessSchema,businessStore} from './business-records.mjs';
 import {catalog} from './commerce.mjs';
 import {products,productPath,validGtin} from './catalog-intelligence.mjs';
 const variantKeys=['gtin','stock_quantity','retail_price_cents','supplier_cost_cents','source_note'];
@@ -19,6 +20,7 @@ export async function initializeDraftSchema(pool){
  await transaction(pool,async c=>{
   await c.query('SELECT pg_advisory_xact_lock(784211001)');
   await c.query(ddl);
+  if(process.env.BUSINESS_RECORDS_ENABLED==='true')await c.query(businessSchema);
   for(const v of catalog)await c.query('INSERT INTO wearable_draft.variants(sku,finish,size,reference_price_cents) VALUES($1,$2,$3,$4) ON CONFLICT(sku) DO NOTHING',[v.sku,v.finish,v.size,v.unit_price_cents]);
   for(const p of products)await c.query('INSERT INTO wearable_draft.editorial(page_id) VALUES($1) ON CONFLICT(page_id) DO NOTHING',[p.id]);
  });
@@ -51,5 +53,5 @@ export async function openPostgresDrafts(connectionString){
  if(typeof connectionString!=='string'||!/^postgres(?:ql)?:\/\//.test(connectionString))throw Error('A PostgreSQL connection URL is required');
  const {Pool}=await import('pg');const pool=new Pool({connectionString,max:5,connectionTimeoutMillis:5000,statement_timeout:10000,idleTimeoutMillis:30000});
  pool.on('error',()=>console.error('PostgreSQL idle connection error'));
- try{await initializeDraftSchema(pool);return {...postgresDraftStores(pool),ping:()=>pool.query('SELECT 1'),close:()=>pool.end()};}catch(e){await pool.end();throw e;}
+ try{await initializeDraftSchema(pool);return {...postgresDraftStores(pool),business:process.env.BUSINESS_RECORDS_ENABLED==='true'?businessStore(pool):null,ping:()=>pool.query('SELECT 1'),close:()=>pool.end()};}catch(e){await pool.end();throw e;}
 }
