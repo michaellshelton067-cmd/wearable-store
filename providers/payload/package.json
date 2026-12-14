@@ -1,0 +1,20 @@
+{
+  "name": "wearable-payload-staging",
+  "private": true,
+  "version": "0.15.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.5"
+  },
+  "scripts": {
+    "check:config": "tsc --noEmit"
+  },
+  "dependencies": {
+    "payload": "3.96.0",
+    "@payloadcms/db-postgres": "3.96.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}

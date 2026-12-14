@@ -1,7 +1,7 @@
 {
   "name": "wearable-store-core",
   "private": true,
-  "version": "0.13.0",
+  "version": "0.15.0",
   "type": "module",
   "engines": {
     "node": ">=22.13.0"
