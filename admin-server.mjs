@@ -10,6 +10,7 @@ import { contribution } from './src/catalog-intelligence.mjs';
 import { planEditorialSync } from './src/editorial-sync-plan.mjs';
 import { orderMonitor } from './src/order-monitor.mjs';
 import { projectEditorial } from './src/editorial-projection.mjs';
+import { seoReadiness, structuredDataPreview } from './src/seo-readiness.mjs';
 const runtime=adminRuntime();
 const port=runtime.port;
 await mkdir(new URL('./.local-data/',import.meta.url),{recursive:true,mode:0o700});
@@ -41,6 +42,8 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
  if(req.method==='POST'&&path==='/api/admin/editorial/sync-preview'){const input=await body(req);return json(res,200,planEditorialSync(await editorial.list(),input.cms_snapshot));}
  if(req.method==='GET'&&path==='/api/admin/editorial')return json(res,200,await editorial.list());
  const pageMatch=/^\/api\/admin\/editorial\/([a-z-]+)$/.exec(path);if(req.method==='PATCH'&&pageMatch)return json(res,200,await editorial.update(pageMatch[1],await body(req)));
+ if(req.method==='GET'&&path==='/api/admin/seo/readiness')return json(res,200,seoReadiness(await db.list(),await editorial.list()));
+ if(req.method==='GET'&&path==='/api/admin/seo/structured-data')return json(res,200,{mode:'preview-only',publish_enabled:false,data:structuredDataPreview()});
  if(req.method==='GET'&&path==='/api/admin/orders')return json(res,200,await orderMonitor());
  if(req.method==='GET'&&path==='/api/admin/catalog')return json(res,200,await db.overview());
  if(req.method==='GET'&&path==='/api/admin/audit')return json(res,200,await db.audit());
