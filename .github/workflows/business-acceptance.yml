@@ -1,5 +1,6 @@
 name: Verify persistent records and browser administration
 on:
+  workflow_call:
   push:
     branches: ['ops/contabo-ssh-reconnect']
     paths: ['.github/workflows/business-acceptance.yml','tests/browser-admin.cjs']
