@@ -1,0 +1,42 @@
+const { chromium }=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+ const page=await browser.newPage({acceptDownloads:true});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:4174/');
+ await page.locator('#token').fill(process.env.TEST_TOKEN);
+ await page.locator('#connect').click();
+ await page.locator('#workspace').waitFor({state:'visible'});
+ await page.locator('#business-kind').selectOption('supplier');
+ await page.locator('#business-fields input[name=name]').fill('Acceptance supplier');
+ await page.locator('#business-fields input[name=reference]').fill('TEST-SUP');
+ await page.locator('#business-fields input[name=lead_days]').fill('5');
+ await page.locator('#business-fields input[name=evidence]').fill('Isolated test');
+ await page.locator('#business-form button[type=submit], #business-form button:not([type])').first().click();
+ await page.locator('#business-save').waitFor({state:'visible'});
+ await page.waitForFunction(()=>!document.querySelector('#business-save').disabled);
+ await page.locator('#business-save').click();
+ await page.locator('#records-list').getByText('TEST-SUP',{exact:true}).waitFor();
+ await page.locator('#service-kind').selectOption('payment');
+ await page.locator('#service-fields input[name=reference]').fill('TEST-PAY');
+ await page.locator('#service-fields input[name=amount_cents]').fill('2500');
+ await page.locator('#service-form button').click();
+ await page.locator('#service-result').getByText('"charge_enabled": false',{exact:false}).waitFor();
+ const downloadPromise=page.waitForEvent('download');
+ await page.locator('#records-export').click();
+ const download=await downloadPromise;assert.equal(download.suggestedFilename(),'business-report.csv');
+ assert.deepEqual(errors,[]);
+ console.log('PASS: owner browser login, persistent supplier save, payment preview and CSV download');
+ const viewer=await browser.newPage();
+ await viewer.goto('http://127.0.0.1:4174/');
+ await viewer.locator('#token').fill(process.env.TEST_VIEWER);
+ await viewer.locator('#connect').click();
+ await viewer.locator('#workspace').waitFor({state:'visible'});
+ assert.equal(await viewer.locator('#records').isVisible(),false);
+ assert.equal(await viewer.locator('#business-save').isVisible(),false);
+ assert.equal(await viewer.locator('#operations').isVisible(),true);
+ console.log('PASS: viewer browser interface hides privileged controls');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
