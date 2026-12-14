@@ -61,6 +61,23 @@ jobs:
           const blocked=await fetch(admin+'/api/admin/variants/'+c.rows[0].sku,{method:'PATCH',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({revision:c.rows[0].revision,stock_quantity:1})});
           assert.equal(blocked.status,503);
           console.log('PASS: maintenance write lock');
+          const inv=await read(admin+'/api/admin/inventory',{headers:auth});
+          assert.equal(inv.total,48);assert.equal(inv.unknown,48);assert.equal(inv.inventory_verified,false);
+          const csv=await fetch(admin+'/api/admin/merchant-review.csv',{headers:auth});
+          assert.equal(csv.status,200);assert.equal((await csv.text()).trim().split('\n').length,49);
+          const snap=await read(admin+'/api/admin/snapshot',{headers:auth});
+          assert.equal(snap.data.variants.length,48);assert.equal(snap.data.editorial.length,6);assert.equal(snap.restore_enabled,false);
+          const campaign=await read(admin+'/api/admin/campaign-preview',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({name:'Acceptance draft',channel:'google-search',productId:'gold',objective:'traffic',daily_budget_cents:1000})});
+          assert.equal(campaign.launch_enabled,false);assert.equal(campaign.monthly_budget_estimate_cents,30000);
+          assert.equal((await read(admin+'/api/admin/orders',{headers:auth})).status,'not_connected');
+          assert.equal((await fetch(admin+'/api/admin/snapshot')).status,401);
+          console.log('PASS: advanced operations exports, campaign preview, inventory and order safeguards');
           JS
+          docker exec wa-db pg_dump -U acceptance -d wearable_catalog -Fc > /tmp/wa-catalog.dump
+          docker exec wa-db createdb -U acceptance wearable_recovery_test
+          docker exec -i wa-db pg_restore -U acceptance -d wearable_recovery_test --exit-on-error < /tmp/wa-catalog.dump
+          diff <(docker exec wa-db pg_dump -U acceptance -d wearable_catalog --data-only --inserts | grep '^INSERT INTO' | sort) <(docker exec wa-db pg_dump -U acceptance -d wearable_recovery_test --data-only --inserts | grep '^INSERT INTO' | sort)
+          rm -f /tmp/wa-catalog.dump
+          echo 'PASS: disposable database backup and recovery data comparison'
           docker stop wa-admin >/dev/null
           docker exec wa-store node -e 'fetch("http://127.0.0.1:3000/api/healthz").then(r=>{if(r.status!==503)process.exit(1);console.log("PASS: storefront fails closed on backend outage")}).catch(()=>process.exit(1))'
