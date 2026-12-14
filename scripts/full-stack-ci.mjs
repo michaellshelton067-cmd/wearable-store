@@ -120,6 +120,19 @@ try{
   const account=(await paymentPool.query('SELECT captured_cents,refunded_cents FROM sandbox_payment_accounts WHERE order_id=$1',['ci-order'])).rows[0];
   assert.equal(Number(account.captured_cents),1000);assert.equal(Number(account.refunded_cents),700);
   console.log('Sandbox capture replay and concurrent refund bounds verified');
+  const {createHmac}=await import('node:crypto');
+  const {processSandboxCheckoutEvent}=await import('../src/sandbox-checkout-events.mjs');
+  await paymentPool.query(readFileSync('db/sandbox-checkout-events.sql','utf8'));
+  await paymentPool.query("INSERT INTO sandbox_checkout_orders(order_id,payment_intent_id,amount_cents) VALUES('checkout-fixture','pi_fixture',1000)");
+  const eventInput=(id,amount)=>{const secret='whsec_ci_fixture',now=Date.now(),t=Math.floor(now/1000),rawBody=JSON.stringify({id,type:'payment_intent.succeeded',livemode:false,data:{object:{id:'pi_fixture',livemode:false,status:'succeeded',currency:'usd',amount_received:amount}}});return {secret,now,rawBody,signature:'t='+t+',v1='+createHmac('sha256',secret).update(t+'.'+rawBody).digest('hex')};};
+  await assert.rejects(()=>processSandboxCheckoutEvent(paymentPool,eventInput('evt_wrong',999)));
+  const event=eventInput('evt_valid',1000);
+  const confirmations=await Promise.all([processSandboxCheckoutEvent(paymentPool,event),processSandboxCheckoutEvent(paymentPool,event)]);
+  assert.equal(confirmations.filter(x=>x.duplicate).length,1);
+  assert.equal((await paymentPool.query("SELECT status FROM sandbox_checkout_orders WHERE order_id='checkout-fixture'")).rows[0].status,'paid');
+  assert.equal((await paymentPool.query("SELECT count(*)::int AS count FROM sandbox_webhook_inbox")).rows[0].count,1);
+  console.log('Sandbox webhook deduplication and order confirmation verified');
+
  }finally{await paymentPool.end();delete process.env.SANDBOX_PAYMENT_TEST;}
  const backupDir=mkdtempSync(join(tmpdir(),'wearable-ci-backup-'));
  const backup=join(backupDir,'catalog.dump');
