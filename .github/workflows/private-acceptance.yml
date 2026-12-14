@@ -26,14 +26,16 @@ jobs:
           docker build -f ops/contabo/Dockerfile.admin -t wa-admin .
           docker build -f ops/contabo/Dockerfile.storefront -t wa-store storefront
           token=$(openssl rand -hex 32)
+          viewer=$(openssl rand -hex 32)
+          echo "::add-mask::$viewer"
           echo "::add-mask::$token"
-          docker run -d --name wa-admin --network wearable-acceptance --network-alias draft-admin.wearable.internal -e ADMIN_MODE=contabo-private -e PORT=4174 -e DRAFT_STORAGE=postgres -e DATABASE_URL=postgresql://acceptance:disposable@wa-db:5432/wearable_catalog -e ADMIN_ACCESS_TOKEN="$token" -e DRAFT_CATALOG_READ_ENABLED=true -e CATALOG_WRITES_PAUSED=true wa-admin >/dev/null
+          docker run -d --name wa-admin --network wearable-acceptance --network-alias draft-admin.wearable.internal -e ADMIN_MODE=contabo-private -e PORT=4174 -e DRAFT_STORAGE=postgres -e DATABASE_URL=postgresql://acceptance:disposable@wa-db:5432/wearable_catalog -e ADMIN_ACCESS_TOKEN="$token" -e ADMIN_VIEWER_TOKEN="$viewer" -e DRAFT_CATALOG_READ_ENABLED=true -e CATALOG_WRITES_PAUSED=true wa-admin >/dev/null
           docker run -d --name wa-store --network wearable-acceptance -e PORT=3000 -e PRIVATE_DEPLOYMENT=contabo -e DRAFT_CATALOG_URL=http://draft-admin.wearable.internal:4174/api/internal/catalog wa-store >/dev/null
           for i in $(seq 1 60); do
             if docker exec wa-store node -e 'fetch("http://127.0.0.1:3000/api/healthz").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'; then break; fi
             sleep 2
           done
-          docker exec -i -e TEST_TOKEN="$token" wa-store node --input-type=module <<'JS'
+          docker exec -i -e TEST_TOKEN="$token" -e TEST_VIEWER="$viewer" wa-store node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           const admin='http://draft-admin.wearable.internal:4174';
           const store='http://127.0.0.1:3000';
@@ -72,6 +74,17 @@ jobs:
           assert.equal((await read(admin+'/api/admin/orders',{headers:auth})).status,'not_connected');
           assert.equal((await fetch(admin+'/api/admin/snapshot')).status,401);
           console.log('PASS: advanced operations exports, campaign preview, inventory and order safeguards');
+          const viewer={Authorization:'Bearer '+process.env.TEST_VIEWER};
+          assert.equal((await read(admin+'/api/admin/access',{headers:viewer})).role,'viewer');
+          assert.equal((await read(admin+'/api/admin/access',{headers:auth})).role,'owner');
+          assert.equal((await fetch(admin+'/api/admin/snapshot',{headers:viewer})).status,403);
+          assert.equal((await fetch(admin+'/api/admin/business-draft/promotion',{method:'POST',headers:viewer})).status,403);
+          const promo=await read(admin+'/api/admin/business-draft/promotion',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({code:'DRAFT10',kind:'percent',value:10,subtotal_cents:10000})});
+          assert.equal(promo.total_cents,9000);assert.equal(promo.active,false);
+          const google=await read(admin+'/api/admin/business-readiness',{headers:auth});
+          assert.equal(google.external_sync,false);assert.equal(google.services.length,4);
+          const monitor=await read(admin+'/api/admin/request-monitor',{headers:auth});assert.ok(monitor.requests>0);assert.equal(monitor.persistent,false);
+          console.log('PASS: business preview, Google configuration, monitoring and restricted access');
           JS
           docker exec wa-db pg_dump -U acceptance -d wearable_catalog -Fc > /tmp/wa-catalog.dump
           docker exec wa-db createdb -U acceptance wearable_recovery_test
