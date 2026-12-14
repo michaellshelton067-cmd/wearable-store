@@ -1,0 +1,3 @@
+# Dynamic editorial preview
+
+Uses the existing private admin service and catalog URL to derive a narrow editorial projection. Only populated title/description with a nonempty review note is included; the review note is an editorial readiness signal, not independent rights or legal approval. Review notes, keywords, private costs and tokens are never projected. The product page renders reviewed draft text and metadata on request, retaining no-index headers and fallback bundled content when the editorial feed is unavailable. This is the existing central editorial store, not a claim of live Payload connectivity. No search indexing, public DNS, purchases or new hosting services.
