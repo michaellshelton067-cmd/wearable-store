@@ -10,6 +10,7 @@ import { merchantReview,operationsMetrics,orderSummary } from './src/operations-
 import { merchantReviewCsv,inventoryAlerts,campaignDraft,createDraftSnapshot,verifyDraftSnapshot,recentOrders } from './src/advanced-operations.mjs';
 import { draftHandlers,googleReadiness } from './src/business-workflows.mjs';
 import { accessRole,permits,createRequestMonitor } from './src/admin-security.mjs';
+import { paymentPreview,emailPreview,recoveryPreview,exportBusinessReport,createAuthThrottle } from './src/commerce-services.mjs';
 import { contribution } from './src/catalog-intelligence.mjs';
 const runtime=adminRuntime();
 const port=runtime.port;
@@ -25,6 +26,7 @@ async function connect(){
 const stores=usePostgres?await connect():{db:openDraftDb(dbPath),editorial:openEditorial(dbPath)};
 const {db,editorial}=stores;
 const monitor=createRequestMonitor();
+const throttle=createAuthThrottle();
 const viewerToken=process.env.ADMIN_VIEWER_TOKEN;
 if(viewerToken&&(!/^[a-f0-9]{64}$/.test(viewerToken)||viewerToken===runtime.token))throw Error('Invalid viewer token configuration');
 const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
@@ -39,8 +41,11 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  if(!allowed)return json(res,403,{error:'Private access only'});
 const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
  if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true'&&(!runtime.localHostFor||req.headers.host===host))return json(res,200,projectDraftCatalog(await db.list()));
+ const peer=req.socket.remoteAddress||'unknown';
+ if(throttle.blocked(peer)){res.setHeader('Retry-After','60');return json(res,429,{error:'Too many authentication failures'});}
  const role=accessRole(req.headers.authorization,runtime.token,viewerToken);
- if(!role)return json(res,401,{error:'Admin token required'});
+ if(!role){throttle.fail(peer);return json(res,401,{error:'Admin token required'});}
+ throttle.clear(peer);
  if(!permits(role,req.method,path))return json(res,403,{error:'Role not permitted'});
  if(req.method==='GET'&&path==='/api/admin/access')return json(res,200,{role,viewer_configured:!!viewerToken});
  if(req.method==='GET'&&path==='/api/admin/business-readiness')return json(res,200,googleReadiness());
@@ -48,6 +53,20 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
  const draftMatch=/^\/api\/admin\/business-draft\/(customer|supplier|purchase|shipping|promotion)$/.exec(path);
  if(req.method==='POST'&&draftMatch)return json(res,200,draftHandlers[draftMatch[1]](await body(req)));
  if(process.env.CATALOG_WRITES_PAUSED==='true'&&req.method==='PATCH')return json(res,503,{error:'Catalog maintenance: edits paused'});
+ if(req.method==='POST'&&path==='/api/admin/payment-preview')return json(res,200,paymentPreview(await body(req)));
+ if(req.method==='POST'&&path==='/api/admin/email-preview')return json(res,200,emailPreview(await body(req)));
+ if(req.method==='POST'&&path==='/api/admin/recovery-preview')return json(res,200,recoveryPreview(await body(req)));
+ if(req.method==='GET'&&path==='/api/admin/records-status')return json(res,200,{enabled:!!stores.business,writes_paused:process.env.CATALOG_WRITES_PAUSED==='true'});
+ const recordMatch=/^\/api\/admin\/records\/(customer|supplier|purchase)$/.exec(path);
+ const transitionMatch=/^\/api\/admin\/records\/purchase\/([A-Za-z0-9_-]{1,64})$/.exec(path);
+ if(recordMatch||transitionMatch||path==='/api/admin/business-report.csv'){
+  if(!stores.business)return json(res,503,{error:'Persistent business records not enabled'});
+  if(process.env.CATALOG_WRITES_PAUSED==='true'&&req.method!=='GET')return json(res,503,{error:'Catalog maintenance: edits paused'});
+  if(recordMatch&&req.method==='GET')return json(res,200,await stores.business.list(recordMatch[1],new URL(req.url,'http://localhost').searchParams.get('after')||''));
+  if(recordMatch&&req.method==='POST')return json(res,201,await stores.business.create(recordMatch[1],await body(req)));
+  if(transitionMatch&&req.method==='PATCH')return json(res,200,await stores.business.transition(transitionMatch[1],await body(req)));
+  if(path==='/api/admin/business-report.csv'&&req.method==='GET'){const csv=exportBusinessReport(await stores.business.report());res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="business-report.csv"'});return res.end(csv);}
+ }
  if(req.method==='GET'&&path==='/api/admin/workspace'){const workspace=workspaceStatus(await db.list(),await editorial.list());const providers=await providerStatus();workspace.integrations=workspace.integrations.map(i=>providers.find(p=>p.name===i.name)??(i.name==='PostgreSQL'&&usePostgres?{name:i.name,status:'connected_read_only'}:i));return json(res,200,{...workspace,storage_backend:usePostgres?'postgresql':'sqlite'});}
  if(req.method==='GET'&&path==='/api/admin/operations'){const [rows,pages,orders]=await Promise.all([db.list(),editorial.list(),orderSummary()]);return json(res,200,{merchant:merchantReview(rows),analytics:operationsMetrics(rows,pages),orders});}
  if(req.method==='GET'&&path==='/api/admin/merchant-review.csv'){res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="merchant-review.csv"'});return res.end(merchantReviewCsv(await db.list()));}
@@ -63,6 +82,6 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
  const match=/^\/api\/admin\/variants\/([A-Z0-9-]+)$/.exec(path);if(req.method==='PATCH'&&match)return json(res,200,await db.update(match[1],await body(req)));
  return json(res,404,{error:'Not found'});
  }catch(e){const known=/^(Expected revision|Unknown or immutable field|No changes|Invalid |Source note|Unknown SKU|Unknown page|Revision conflict|Record the source|GTIN already assigned|Request too large|Provide nonnegative)/.test(e.message);if(runtime.privateMode&&!known){console.error('Private admin request failed');return json(res,500,{error:'Request failed'});}return json(res,e.message.startsWith('Revision conflict')?409:400,{error:e.message});}});
-server.requestTimeout=20000;server.headersTimeout=10000;
+server.maxHeadersCount=64;server.keepAliveTimeout=5000;server.requestTimeout=20000;server.headersTimeout=10000;
 server.listen(port,runtime.bind,()=>{if(runtime.privateMode)console.log('Private admin ready on port '+server.address().port);else console.log('Private admin: http://127.0.0.1:'+server.address().port+'\nSession token: '+runtime.token);});
 for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(async()=>{try{if(stores.close)await stores.close();else{editorial.close();db.close();}}finally{process.exit(0);}});setTimeout(()=>process.exit(1),8000).unref();});
