@@ -14,8 +14,17 @@ jobs:
         shell: bash
         env:
           SSHPASS: ${{ secrets.CONTABO_TEMP_ROOT_PASSWORD }}
+          CATALOG_DATABASE_URL: ${{ secrets.CATALOG_DATABASE_URL }}
+          NEON_CATALOG_DATABASE_URL: ${{ secrets.NEON_CATALOG_DATABASE_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MEDUSA_DATABASE_URL: ${{ secrets.MEDUSA_DATABASE_URL }}
+          PAYLOAD_DATABASE_URL: ${{ secrets.PAYLOAD_DATABASE_URL }}
+          MEDUSA_MONITOR_DATABASE_URL: ${{ secrets.MEDUSA_MONITOR_DATABASE_URL }}
+          PAYLOAD_MONITOR_DATABASE_URL: ${{ secrets.PAYLOAD_MONITOR_DATABASE_URL }}
         run: |
           set -euo pipefail
+          for key in CATALOG_DATABASE_URL NEON_CATALOG_DATABASE_URL NEON_DATABASE_URL DATABASE_URL MEDUSA_DATABASE_URL PAYLOAD_DATABASE_URL MEDUSA_MONITOR_DATABASE_URL PAYLOAD_MONITOR_DATABASE_URL; do if test -n "${!key}"; then echo "Secret $key: present"; else echo "Secret $key: missing"; fi; done
           test -n "$SSHPASS" || { echo 'Required repository secret missing'; exit 1; }
           host=176.57.188.79
           expected='SHA256:Brss8IQzNxUnW1H96logoAw9tC6XJvNM4a+nu8FcFQ8'
