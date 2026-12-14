@@ -1,0 +1,3 @@
+# Seed-only recovery
+
+Deployment d0260918-0436-4e38-b41d-a7a880a56b98 passed schema/link, search-index and data-script phases. Seed exited SIGABRT without timeout, with zero products and variants. Six finished script ledger entries match CI. Railway reports a 1 GB service memory limit and observed peak 0.862 GB over the checked window; cause of abort remains unconfirmed. Seed-only mode requires exact schema and script ledgers, empty catalog, advisory lock, TLS and Redis checks. It skips already completed migrations, sets TS_NODE_TRANSPILE_ONLY and a bounded 640 MiB V8 old-space heap for seeds, and emits allowlisted heap and seed failure markers. No extra paid infrastructure.
