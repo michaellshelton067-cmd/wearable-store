@@ -31,3 +31,11 @@ test('supplier connector is opt-in, read-only, and restricts destinations',async
  const result=await readSupplierFeed({env,fetchImpl:async(url,opts)=>{assert.equal(url,env.SUPPLIER_FEED_URL);assert.equal(opts.redirect,'error');return Response.json([{sku:catalog[0].sku,quantity:4,unit_cost_cents:1000,observed_at:'2026-12-14T00:00:00Z',evidence:'Test'}]);}});
  assert.equal(result.observations[0].supplier_reference,'SUP1');assert.equal(result.writeback_enabled,false);
 });
+
+test('AI assistant uses only the four aggregate counts and remains disabled by default',async()=>{
+ const {enterpriseAssistant}=await import('../src/enterprise-assistant.mjs');
+ const m={variants:48,price_records:0,editorial_records:6,editorial_complete:0,customer_email:'excluded@example.invalid'};
+ assert.equal((await enterpriseAssistant(m,{env:{},fetchImpl:()=>assert.fail('network')})).ai_generated,false);
+ const result=await enterpriseAssistant(m,{env:{AI_ASSISTANT_ENABLED:'true',OPENAI_API_KEY:'test-key',AI_CONTENT_MODEL:'test-model'},fetchImpl:async(url,opts)=>{assert.equal(url,'https://api.openai.com/v1/responses');const b=JSON.parse(opts.body);assert.equal(b.store,false);assert.deepEqual(JSON.parse(b.input),{variants:48,price_records:0,editorial_records:6,editorial_complete:0});return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({recommendations:['Review pricing records']})}]}]});}});
+ assert.equal(result.ai_generated,true);assert.equal(result.external_actions,false);assert.equal(result.human_review_required,true);
+});
