@@ -11,6 +11,8 @@ import { merchantReviewCsv,inventoryAlerts,campaignDraft,createDraftSnapshot,ver
 import { draftHandlers,googleReadiness } from './src/business-workflows.mjs';
 import { accessRole,permits,createRequestMonitor } from './src/admin-security.mjs';
 import { paymentPreview,emailPreview,recoveryPreview,exportBusinessReport,createAuthThrottle } from './src/commerce-services.mjs';
+import { stripeSandboxSession,verifyStripeEvent } from './src/sandbox-payments.mjs';
+import { emailSandbox,shippingQuote } from './src/sandbox-services.mjs';
 import { contribution } from './src/catalog-intelligence.mjs';
 const runtime=adminRuntime();
 const port=runtime.port;
@@ -30,7 +32,8 @@ const throttle=createAuthThrottle();
 const viewerToken=process.env.ADMIN_VIEWER_TOKEN;
 if(viewerToken&&(!/^[a-f0-9]{64}$/.test(viewerToken)||viewerToken===runtime.token))throw Error('Invalid viewer token configuration');
 const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
-async function body(req){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>16384)throw Error('Request too large');parts.push(chunk);}return JSON.parse(Buffer.concat(parts).toString());}
+async function rawBody(req,max=16384){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>max)throw Error('Request too large');parts.push(chunk);}return Buffer.concat(parts);}
+async function body(req){return JSON.parse((await rawBody(req)).toString());}
 const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
  const host=runtime.hostFor(server.address().port);
  const allowed=isAllowedRequest(req.headers,host)||(runtime.localHostFor&&isAllowedRequest(req.headers,runtime.localHostFor(server.address().port)));
@@ -41,6 +44,22 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  if(!allowed)return json(res,403,{error:'Private access only'});
 const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
  if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true'&&(!runtime.localHostFor||req.headers.host===host))return json(res,200,projectDraftCatalog(await db.list()));
+ if(req.method==='POST'&&path==='/api/sandbox/stripe-webhook'){
+  if(!stores.sandbox||!process.env.STRIPE_TEST_WEBHOOK_SECRET)return json(res,503,{error:'Sandbox disabled'});
+  let event;try{event=verifyStripeEvent(await rawBody(req,65536),req.headers['stripe-signature'],process.env.STRIPE_TEST_WEBHOOK_SECRET);}catch{return json(res,400,{error:'Invalid sandbox event'});}
+  return json(res,200,await stores.sandbox.ingest(event));
+ }
+ if(path==='/api/sandbox/account'||path==='/api/sandbox/review'){
+  if(!stores.accounts)return json(res,503,{error:'Account sandbox disabled'});
+  const token=typeof req.headers.authorization==='string'&&req.headers.authorization.startsWith('Bearer ')?req.headers.authorization.slice(7):'';
+  if(req.method==='GET'&&path==='/api/sandbox/account'){const account=await stores.accounts.account(token);return account?json(res,200,account):json(res,401,{error:'Invalid account session'});}
+  if(req.method==='POST'&&path==='/api/sandbox/review'){
+   if(process.env.CATALOG_WRITES_PAUSED==='true')return json(res,503,{error:'Catalog maintenance: edits paused'});
+   if(!await stores.accounts.account(token))return json(res,401,{error:'Invalid account session'});
+   return json(res,201,await stores.accounts.review(token,await body(req)));
+  }
+  return json(res,404,{error:'Not found'});
+ }
  const peer=req.socket.remoteAddress||'unknown';
  if(throttle.blocked(peer)){res.setHeader('Retry-After','60');return json(res,429,{error:'Too many authentication failures'});}
  const role=accessRole(req.headers.authorization,runtime.token,viewerToken);
@@ -53,6 +72,22 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
  const draftMatch=/^\/api\/admin\/business-draft\/(customer|supplier|purchase|shipping|promotion)$/.exec(path);
  if(req.method==='POST'&&draftMatch)return json(res,200,draftHandlers[draftMatch[1]](await body(req)));
  if(process.env.CATALOG_WRITES_PAUSED==='true'&&req.method==='PATCH')return json(res,503,{error:'Catalog maintenance: edits paused'});
+ if(req.method==='POST'&&path==='/api/admin/sandbox-checkout'){
+  if(!stores.sandbox||process.env.CATALOG_WRITES_PAUSED==='true')return json(res,503,{error:'Sandbox checkout unavailable'});
+  return json(res,200,await stores.sandbox.save(await stripeSandboxSession(await body(req))));
+ }
+ if(req.method==='POST'&&path==='/api/admin/sandbox-email'){
+  if(process.env.EMAIL_SANDBOX_ENABLED!=='true')return json(res,503,{error:'Email sandbox disabled'});
+  return json(res,200,await emailSandbox(await body(req)));
+ }
+ if(req.method==='POST'&&path==='/api/admin/shipping-quote')return json(res,200,shippingQuote(await body(req)));
+ if(req.method==='POST'&&path==='/api/admin/account-session'){
+  if(!stores.accounts||process.env.CATALOG_WRITES_PAUSED==='true')return json(res,503,{error:'Account sandbox unavailable'});
+  const input=await body(req);return json(res,200,await stores.accounts.createSession(input.customer_reference));
+ }
+ if(req.method==='GET'&&path==='/api/admin/reviews')return stores.accounts?json(res,200,await stores.accounts.listReviews()):json(res,503,{error:'Account sandbox unavailable'});
+ const reviewMatch=/^\/api\/admin\/reviews\/(\d{1,18})$/.exec(path);
+ if(req.method==='PATCH'&&reviewMatch){if(!stores.accounts)return json(res,503,{error:'Account sandbox unavailable'});const input=await body(req);return json(res,200,await stores.accounts.moderate(reviewMatch[1],input.state));}
  if(req.method==='POST'&&path==='/api/admin/payment-preview')return json(res,200,paymentPreview(await body(req)));
  if(req.method==='POST'&&path==='/api/admin/email-preview')return json(res,200,emailPreview(await body(req)));
  if(req.method==='POST'&&path==='/api/admin/recovery-preview')return json(res,200,recoveryPreview(await body(req)));
