@@ -1,0 +1,3 @@
+# Private SEO and merchant readiness
+
+The previous editorial storefront build passed. This change adds authenticated readiness diagnostics using actual central catalog and editorial rows, duplicate GTIN detection, explicit unknown-versus-zero stock handling and private structured-data preview. No Offer, review, rating or availability assertion is produced. No canonical host or public sitemap is configured without a verified public retailer domain. Merchant eligibility remains blocked regardless of local field completeness. All pages retain robots exclusion and noindex. No Google connection or feed submission. No new hosting.
