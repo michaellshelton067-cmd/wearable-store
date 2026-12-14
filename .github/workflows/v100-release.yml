@@ -1,0 +1,29 @@
+name: V100 private release gate
+on:
+  push:
+    branches: ['ops/contabo-ssh-reconnect']
+    paths: ['.github/workflows/v100-release.yml','docs/v100-release.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storefront:
+    uses: ./.github/workflows/private-acceptance.yml
+  business:
+    uses: ./.github/workflows/business-acceptance.yml
+  sandbox:
+    uses: ./.github/workflows/sandbox-acceptance.yml
+  intelligence:
+    uses: ./.github/workflows/intelligence-acceptance.yml
+  enterprise:
+    uses: ./.github/workflows/enterprise-acceptance.yml
+  providers:
+    uses: ./.github/workflows/contabo-provider-images.yml
+  release-gate:
+    runs-on: ubuntu-24.04
+    needs: [storefront, business, sandbox, intelligence, enterprise, providers]
+    steps:
+      - name: Record private release acceptance
+        run: |
+          echo 'V100 isolated CI release gates passed for this commit.'
+          echo 'Production deployment, external providers and commercial launch remain separately gated.'
