@@ -1,6 +1,9 @@
 name: Synchronize security lockfiles
 on:
   workflow_dispatch:
+  push:
+    branches: ['dev/full-stack-integration']
+    paths: ['.github/workflows/synchronize-security-lockfiles.yml']
 permissions:
   contents: write
 jobs:
