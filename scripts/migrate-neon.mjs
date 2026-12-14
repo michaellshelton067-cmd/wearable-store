@@ -1,4 +1,3 @@
-import {Client} from 'pg';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
@@ -15,7 +14,7 @@ export function validateTarget(value){
 }
 async function snapshot(client){
  const data={};
- for(const [table,cols,order] of tables)data[table]=(await client.query('SELECT '+cols.join(',')+' FROM wearable_draft.'+table+' ORDER BY '+order)).rows;
+ for(const [table,cols,order] of tables)data[table]=(await client.query('SELECT '+cols.join(',')+' FROM wearable_draft.'+table+' ORDER BY '+order+(order==='id'?'':' COLLATE "C"'))).rows;
  return data;
 }
 function digest(data){return createHash('sha256').update(JSON.stringify(data)).digest('hex');}
@@ -54,6 +53,7 @@ async function main(){
  const apply=process.argv.includes('--apply');
  if(process.argv.slice(2).some(x=>x!=='--apply'))throw Error('Unsupported flag');
  if(apply&&process.env.CATALOG_WRITES_PAUSED!=='true')throw Error('Pause catalog edits before copying');
+ const {Client}=await import('pg');
  const source=new Client({connectionString:process.env.SOURCE_DATABASE_URL,connectionTimeoutMillis:10000,statement_timeout:30000});
  const target=new Client({connectionString:validateTarget(process.env.NEON_DATABASE_URL),connectionTimeoutMillis:15000,statement_timeout:30000});
  if(!process.env.SOURCE_DATABASE_URL)throw Error('Source connection required');

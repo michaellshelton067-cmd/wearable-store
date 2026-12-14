@@ -32,6 +32,7 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
 const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
  if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectDraftCatalog(await db.list()));
  if(!authorized(req))return json(res,401,{error:'Admin token required'});
+ if(process.env.CATALOG_WRITES_PAUSED==='true'&&req.method==='PATCH')return json(res,503,{error:'Catalog maintenance: edits paused'});
  if(req.method==='GET'&&path==='/api/admin/workspace'){const workspace=workspaceStatus(await db.list(),await editorial.list());const providers=await providerStatus();workspace.integrations=workspace.integrations.map(i=>providers.find(p=>p.name===i.name)??(i.name==='PostgreSQL'&&usePostgres?{name:i.name,status:'connected_read_only'}:i));return json(res,200,{...workspace,storage_backend:usePostgres?'postgresql':'sqlite'});}
  if(req.method==='GET'&&path==='/api/admin/editorial')return json(res,200,await editorial.list());
  const pageMatch=/^\/api\/admin\/editorial\/([a-z-]+)$/.exec(path);if(req.method==='PATCH'&&pageMatch)return json(res,200,await editorial.update(pageMatch[1],await body(req)));

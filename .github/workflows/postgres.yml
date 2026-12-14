@@ -1,7 +1,7 @@
 name: Verify PostgreSQL draft storage
 on:
   push:
-    branches: ['dev/v11-postgres', 'dev/v13-commerce', 'main']
+    branches: ['dev/v11-postgres', 'dev/v13-commerce', 'dev/v19-neon-cutover', 'main']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -30,5 +30,8 @@ jobs:
       - run: npm install --ignore-scripts --no-package-lock
       - run: npm test
       - run: npm run test:postgres
+        env:
+          PG_TEST_URL: postgres://wearable_ci:disposable_ci_only@127.0.0.1:5432/wearable_ci
+      - run: npm run test:neon-copy
         env:
           PG_TEST_URL: postgres://wearable_ci:disposable_ci_only@127.0.0.1:5432/wearable_ci

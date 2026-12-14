@@ -1,0 +1,9 @@
+# V19 cutover checklist
+
+Neon Free project spring-mode-26619711, staging branch. Each of catalog_app, medusa_app and payload_app has CONNECT only on its own application database among the three, plus database CREATE and public schema CREATE for migrations; none has cluster-level create-role, create-db or bypass-RLS. catalog_owner remains administrative only. Credentials stay in hosting secret variables.
+
+The V18 core workflow failed because the URL-validation unit test imported pg at module load while that workflow intentionally installs no dependencies. V19 imports pg only in the migration CLI. The additional disposable PostgreSQL integration test checks dry run, copied edited records, audit identity, overwrite protection and post-copy writes. The CI test uses local PostgreSQL, not live Neon.
+
+The current source database is reachable only from the private Railway environment; no SQL execution tool is available on the existing running service. Use the existing draft-admin service for a controlled maintenance and migration operation (no new compute service). Before copy, deploy the maintenance guard with CATALOG_WRITES_PAUSED=true, confirm a PATCH returns 503, and prevent any other database writers. Take and verify a backup. Inject direct TLS-verified Neon and source URLs through secure server environment variables. Run dry run, compare counts, then apply. Keep source writes paused until all cutover validation passes. The old service stays authoritative until explicitly switched. Do not initialize the target through application startup before copying. No additional Railway database needs to be deployed.
+
+Provider runtime CI passed on V17. Its private candidate artifacts include lockfiles and generated Payload migration files; review and commit these before provider runtime releases. No provider cloud schema has been initialized. 
