@@ -30,8 +30,22 @@ try{
  }
  for(const [command,...args] of c.steps){
   stage=args.join(' ');console.log('Provider '+name+' starting '+stage);
-  const r=spawnSync(command,args,{cwd:dir,env,encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:240000,maxBuffer:8*1024*1024});
-  if(r.status!==0||r.error)throw Error('Provider command failed');
+  const installing=args[0]==='ci';
+  // Install dependencies without providing any database or service credentials.
+  const childEnv=installing?{PATH:env.PATH,HOME:env.HOME,LANG:env.LANG,NODE_ENV:'development',npm_config_fetch_retries:'1',npm_config_fetch_timeout:'60000'}:env;
+  const r=spawnSync(command,args,{cwd:dir,env:childEnv,encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:installing?360000:240000,maxBuffer:16*1024*1024});
+  if(r.status!==0||r.error){
+   const code=String(r.error?.code||'none').replace(/[^A-Z0-9_]/gi,'');
+   console.error('Provider command status='+String(r.status)+' signal='+String(r.signal)+' execution_error='+code);
+   // npm installation receives no database credentials. Only extract recognized npm error codes; never print raw subprocess logs.
+   if(installing){
+    const output=String(r.stderr||'')+'\n'+String(r.stdout||'');
+    const codes=[...new Set([...output.matchAll(/\bnpm (?:ERR!|error) code ([A-Z0-9_]+)/g)].map(m=>m[1]))];
+    console.error('npm error codes: '+(codes.join(', ')||'not reported'));
+    for(const [pattern,label] of [[/Missing: .* from lock file/i,'missing locked dependency'],[/Invalid: lock file/i,'lockfile version mismatch'],[/ENOSPC|no space left/i,'disk space exhausted'],[/ENOMEM|out of memory|heap limit/i,'memory limit'],[/EAI_AGAIN|ENOTFOUND/i,'DNS failure'],[/ETIMEDOUT|ECONNRESET|ECONNREFUSED/i,'network failure'],[/EACCES|permission denied/i,'filesystem permission failure'],[/npm ci.*only install packages when/i,'package manifest and lockfile out of sync']])if(pattern.test(output))console.error('npm diagnostic: '+label);
+   }
+   throw Error('Provider command failed');
+  }
   console.log('Provider '+name+' passed '+stage);
  }
  stage='verify';

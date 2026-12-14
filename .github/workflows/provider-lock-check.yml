@@ -1,0 +1,25 @@
+name: Verify locked provider installs
+on:
+  push:
+    branches: ['dev/v25-provider-diagnostics']
+    paths: ['.github/workflows/provider-lock-check.yml','providers/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  locked:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [medusa, payload]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+        working-directory: providers/${{ matrix.provider }}
