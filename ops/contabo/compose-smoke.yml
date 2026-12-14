@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: wearable_catalog_test
+      POSTGRES_USER: smoke
+      POSTGRES_PASSWORD: ${TEST_DB_PASSWORD:?required}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smoke -d wearable_catalog_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+    tmpfs:
+      - /var/lib/postgresql:rw,size=512m
+    networks: [private]
+  admin:
+    build:
+      context: ./admin
+      dockerfile: Dockerfile
+    environment:
+      ADMIN_MODE: contabo-private
+      PORT: "4174"
+      ADMIN_ACCESS_TOKEN: ${TEST_ADMIN_TOKEN:?required}
+      DRAFT_STORAGE: postgres
+      DATABASE_URL: postgresql://smoke:${TEST_DB_PASSWORD}@db:5432/wearable_catalog_test
+      DRAFT_CATALOG_READ_ENABLED: "true"
+      CATALOG_WRITES_PAUSED: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      private:
+        aliases: [draft-admin.wearable.internal]
+    mem_limit: 768m
+  storefront:
+    build:
+      context: ./storefront
+      dockerfile: Dockerfile
+    environment:
+      PORT: "3000"
+      PRIVATE_DEPLOYMENT: contabo
+      DRAFT_CATALOG_URL: http://draft-admin.wearable.internal:4174/api/internal/catalog
+    networks: [private]
+    mem_limit: 1536m
+networks:
+  private:
+    internal: true

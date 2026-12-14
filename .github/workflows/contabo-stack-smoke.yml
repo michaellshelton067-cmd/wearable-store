@@ -1,0 +1,61 @@
+name: Contabo private catalog stack smoke test
+on:
+  push:
+    branches: ['dev/v29-contabo-bridge']
+    paths: ['.github/workflows/contabo-stack-smoke.yml']
+permissions:
+  contents: read
+concurrency:
+  group: contabo-bootstrap
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and test isolated catalog stack on Contabo
+        env:
+          SSHPASS: ${{ secrets.CONTABO_TEMP_ROOT_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SSHPASS"
+          if ! command -v sshpass >/dev/null; then sudo apt-get update -qq; sudo apt-get install -y -qq sshpass; fi
+          umask 077
+          temp=$(mktemp -d)
+          trap 'rm -rf "$temp"' EXIT
+          timeout 15 ssh-keyscan -T 8 -t ed25519 176.57.188.79 > "$temp/known_hosts" 2>/dev/null
+          test "$(ssh-keygen -lf "$temp/known_hosts" | awk '{print $2}' | sort -u)" = 'SHA256:Brss8IQzNxUnW1H96logoAw9tC6XJvNM4a+nu8FcFQ8'
+          sshargs=(-T -o ConnectTimeout=12 -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password -o PubkeyAuthentication=no -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/known_hosts")
+          mkdir "$temp/bundle" "$temp/bundle/admin"
+          git archive HEAD package.json admin-server.mjs src admin tests scripts catalog db | tar -x -C "$temp/bundle/admin"
+          git archive HEAD storefront | tar -x -C "$temp/bundle"
+          cp ops/contabo/Dockerfile.admin "$temp/bundle/admin/Dockerfile"
+          cp ops/contabo/Dockerfile.storefront "$temp/bundle/storefront/Dockerfile"
+          cp ops/contabo/compose-smoke.yml "$temp/bundle/compose.yml"
+          tar -cf "$temp/source.tar" -C "$temp/bundle" .
+          sshpass -e ssh "${sshargs[@]}" root@176.57.188.79 'set -eu; d=/opt/wearable-staging/releases/private-stack-smoke-v30; test ! -e "$d"; install -d -m 0700 "$d"; tar -xf - -C "$d"' < "$temp/source.tar"
+          sshpass -e ssh "${sshargs[@]}" root@176.57.188.79 'bash -se' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/wearable-staging/releases/private-stack-smoke-v30
+          umask 077
+          export TEST_DB_PASSWORD=$(openssl rand -hex 24)
+          export TEST_ADMIN_TOKEN=$(openssl rand -hex 32)
+          compose(){ docker compose -p wearable-v30-smoke -f compose.yml "$@"; }
+          trap 'compose down -v >/dev/null 2>&1 || true' EXIT
+          compose build
+          compose up -d
+          for i in $(seq 1 60); do
+            if compose exec -T storefront node -e 'fetch("http://127.0.0.1:3000/api/healthz").then(async r=>{const d=await r.json();if(!r.ok||d.variants!==48||d.checkout_available!==false)process.exit(1);console.log("PASS: private PostgreSQL catalog -> admin -> storefront, 48 variants, checkout disabled")}).catch(()=>process.exit(1))'; then
+              compose exec -T admin node -e 'fetch("http://draft-admin.wearable.internal:4174/api/admin/catalog").then(r=>process.exit(r.status===401?0:1)).catch(()=>process.exit(1))'
+              echo 'PASS: unauthorized admin API rejected; no published ports.'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Private stack failed health check; logs withheld to avoid exposing credentials.'
+          exit 1
+          REMOTE

@@ -1,0 +1,2 @@
+# Private Contabo stack test
+Uses a disposable PostgreSQL container, temporary random credentials, internal-only Docker network and no published ports. Runs source tests and production storefront build. Verifies the real catalog health route and anonymous admin denial. Cleanup removes only the dedicated wearable-v30-smoke project and its temporary database. Never connects to Neon or modifies Coolify. The application retains its Railway mode. Root bootstrap is temporary and must be replaced by scoped deployment authorization before production use. No checkout.
