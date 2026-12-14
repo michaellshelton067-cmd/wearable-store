@@ -1,3 +1,4 @@
+import {providerDatabaseStatus} from './provider-db-status.mjs';
 import {catalog} from './commerce.mjs';
 const knownSkus=new Set(catalog.map(v=>v.sku));
 function baseURL(value){
@@ -33,6 +34,7 @@ async function payload(env,fetchImpl){
   return {name:'Payload CMS',status:'connected_read_only',editorial_records:d.totalDocs};
  }catch{return {name:'Payload CMS',status:'unavailable'};}
 }
-export async function providerStatus({env=process.env,fetchImpl=fetch}={}){
- return Promise.all([medusa(env,fetchImpl),payload(env,fetchImpl)]);
+export async function providerStatus({env=process.env,fetchImpl=fetch,read}={}){
+ const out=await Promise.all([medusa(env,fetchImpl),payload(env,fetchImpl)]);
+ return Promise.all(out.map(async (v,i)=>v.status==='not_connected'?(await providerDatabaseStatus(i===0?'medusa':'payload',{env,read})??v):v));
 }
