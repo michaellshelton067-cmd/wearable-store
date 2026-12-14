@@ -1,0 +1,1 @@
+export default function SandboxResult(){return <main><h1>Sandbox checkout return</h1><p>This is a test return page. It does not confirm payment, reserve inventory, or trigger fulfillment.</p><a href="/">Return to catalog</a></main>}
