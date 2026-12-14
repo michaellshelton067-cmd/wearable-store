@@ -99,6 +99,11 @@ try{
   if(invalid.ok){const result=await invalid.json();assert.equal(result.checkout_available,false);assert.equal(result.inventory_verified,false);}
  }
  console.log('Malformed cart requests cannot enable checkout');
+ const stale=await fetch(admin+'/api/admin/variants/OR5-GOLD-6',{method:'PATCH',headers:auth,body:JSON.stringify({revision:variant.revision,retail_price_cents:1,source_note:'Stale CI fixture'}),signal:AbortSignal.timeout(12000)});
+ assert.ok([400,409,412,422].includes(stale.status),'Stale catalog write must be rejected');
+ const protectedQuote=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
+ assert.equal(protectedQuote.draft_subtotal_cents,24690);
+ console.log('Stale catalog revision cannot overwrite current pricing');
  const backupDir=mkdtempSync(join(tmpdir(),'wearable-ci-backup-'));
  const backup=join(backupDir,'catalog.dump');
  const restoredDb='wearable_catalog_restore_ci';
