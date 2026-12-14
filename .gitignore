@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.env
+.env.*
+!.env.example
+.local-infra.env
+backend/
+*.log
+.local-data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

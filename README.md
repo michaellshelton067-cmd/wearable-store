@@ -1,7 +1,11 @@
 # Wearable Store
 
-Private development repository for the SEO-driven wearable retail project.
+Private development repository for the wearable retail commerce project.
 
-This repository is being initialized with the V10 core modules. It is not a full storefront import or a production deployment. The original deployment-prepared V10 archive remains the complete local source. No live orders, payment collection, public indexing, or commercial feeds are enabled.
+This commit contains the V10 core catalog and editorial modules, with draft-only tests and a local-only data model. It does not contain the full storefront, UI, supplier assets, deployment bundle, or production infrastructure. Import the remaining reviewed source before connecting automatic deployments.
 
-Staging: protected Vercel catalog preview; Railway staging project with PostgreSQL and Redis staged, not running.
+All prices are reference values. Inventory, seller information, manufacturer identifiers, shipping and checkout remain unverified. Publication, live feeds and payments remain disabled.
+
+Run core tests with Node.js 22.13+ and npm test. No external dependencies are required for this subset. Do not expose the interim SQLite database publicly.
+
+Staging: Vercel protected catalog preview; Railway PostgreSQL and Redis staged, not running.
