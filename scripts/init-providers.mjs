@@ -1,4 +1,6 @@
-import {spawnSync} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {createInterface} from 'node:readline';
 import {randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {readFile} from 'node:fs/promises';
@@ -8,8 +10,53 @@ const configs={
  medusa:{database:'wearable_medusa',role:'medusa_app',variable:'MEDUSA_DATABASE_URL',directory:'medusa',steps:[['npm','ci','--no-audit','--no-fund'],['npm','run','migrate'],['npm','run','seed:drafts'],['npm','run','seed:drafts']]},
  payload:{database:'wearable_payload',role:'payload_app',variable:'PAYLOAD_DATABASE_URL',directory:'payload',steps:[['npm','ci','--no-audit','--no-fund'],['npm','run','migrate']]}
 };
+
+// Provider output may include connection strings. Report only recognized phase markers,
+// never arbitrary messages, SQL, stack traces or credentials.
+function phaseMarker(line){
+ const clean=line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'');
+ const rules=[
+ [/Running migrations\.\.\./i,'schema migrations started'],
+ [/Migrations completed/i,'schema migrations completed'],
+ [/Syncing links|Sync links/i,'module link synchronization'],
+ [/Links (?:synced|updated)|Link synchronization completed/i,'module links completed'],
+ [/Migrating search indexes/i,'search index migration started'],
+ [/Search indexes already up.to.date/i,'search indexes already up to date'],
+ [/Search indexes migrated/i,'search indexes migrated'],
+ [/Running migration scripts/i,'migration scripts started'],
+ [/Migration scripts completed/i,'migration scripts completed'],
+ [/Verified draft variants: 48/,'seed verified 48 draft variants'],
+ [/ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN/i,'network connection error'],
+ [/certificate|SELF_SIGNED_CERT|UNABLE_TO_VERIFY/i,'TLS verification error'],
+ [/password authentication failed|WRONGPASS|NOAUTH/i,'authentication error'],
+ [/permission denied/i,'database permission error'],
+ [/Select .* to (?:drop|delete)|\[y\/n\]/i,'interactive prompt detected']
+ ];
+ return rules.find(([rx])=>rx.test(clean))?.[1];
+}
+async function runPhase(label,args,env,dir,timeout){
+ console.log('Medusa phase starting: '+label);
+ const child=spawn('./node_modules/.bin/medusa',args,{cwd:dir,env,stdio:['ignore','pipe','pipe'],detached:true});
+ const markers=new Set();
+ for(const pipe of [child.stdout,child.stderr]){
+  const reader=createInterface({input:pipe,crlfDelay:Infinity});
+  reader.on('line',line=>{const m=phaseMarker(line);if(m&&!markers.has(m)){markers.add(m);console.log('Medusa '+label+': '+m);}});
+ }
+ const start=Date.now();
+ const heartbeat=setInterval(()=>console.log('Medusa '+label+' still running: '+Math.round((Date.now()-start)/1000)+'s'),20000);
+ let timedOut=false,killTimer;
+ const terminate=()=>{timedOut=true;try{process.kill(-child.pid,'SIGTERM');}catch{}killTimer=setTimeout(()=>{try{process.kill(-child.pid,'SIGKILL');}catch{}},5000);};
+ const timer=setTimeout(terminate,timeout);
+ try{
+  const result=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',(code,signal)=>resolve({code,signal}));});
+  if(timedOut||result.code!==0){console.error('Medusa '+label+' failed; exit='+String(result.code)+' signal='+String(result.signal)+' timeout='+timedOut);throw Error('Provider phase failed');}
+  console.log('Medusa phase passed: '+label);
+ }finally{clearInterval(heartbeat);clearTimeout(timer);clearTimeout(killTimer);}
+}
+
 const name=process.argv[2];
 const resume=process.argv[3]==='--resume-verified';
+const phases=resume&&name==='medusa';
 const c=configs[name];
 if(!c||(resume?process.argv.length!==4||name!=='medusa':process.argv.length!==3)||process.env.PROVIDER_INIT_APPROVED!=='true')throw Error('Explicit provider initialization required');
 if(process.env.RAILWAY_PUBLIC_DOMAIN||process.env.RAILWAY_TCP_PROXY_DOMAIN)throw Error('Private execution only');
@@ -33,13 +80,13 @@ try{
   console.log('Verified exact migration checkpoint; resuming standard Medusa migration');
  }
  // Child environment intentionally excludes catalog, admin and other provider credentials.
- const env={PATH:process.env.PATH,HOME:process.env.HOME,LANG:'C.UTF-8',NODE_ENV:'development',DATABASE_URL:url.toString(),NEXT_TELEMETRY_DISABLED:'1',JWT_SECRET:randomBytes(32).toString('hex'),COOKIE_SECRET:randomBytes(32).toString('hex'),PAYLOAD_SECRET:randomBytes(32).toString('hex'),STORE_CORS:'http://localhost:3000',ADMIN_CORS:'http://localhost:9000',AUTH_CORS:'http://localhost:9000',ALLOW_DRAFT_SEED:'true'};
+ const env={PATH:process.env.PATH,HOME:process.env.HOME,LANG:'C.UTF-8',NODE_ENV:'development',DATABASE_URL:url.toString(),NEXT_TELEMETRY_DISABLED:'1',CI:'true',MEDUSA_TELEMETRY_DISABLED:'true',JWT_SECRET:randomBytes(32).toString('hex'),COOKIE_SECRET:randomBytes(32).toString('hex'),PAYLOAD_SECRET:randomBytes(32).toString('hex'),STORE_CORS:'http://localhost:3000',ADMIN_CORS:'http://localhost:9000',AUTH_CORS:'http://localhost:9000',ALLOW_DRAFT_SEED:'true'};
  if(name==='medusa'){
   const redis=new URL(process.env.PROVIDER_REDIS_URL||'');
   if(!['redis:','rediss:'].includes(redis.protocol)||!redis.hostname.endsWith('.railway.internal'))throw Error('Private Redis required');
   env.REDIS_URL=redis.toString();
  }
- for(const [command,...args] of c.steps){
+ for(const [command,...args] of (phases?[c.steps[0]]:c.steps)){
   stage=args.join(' ');console.log('Provider '+name+' starting '+stage);
   const installing=args[0]==='ci';
   // Install dependencies without providing any database or service credentials.
@@ -58,6 +105,25 @@ try{
    throw Error('Provider command failed');
   }
   console.log('Provider '+name+' passed '+stage);
+ }
+ if(phases){
+  stage='connectivity';
+  const tls=await db.query("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()");
+  if(tls.rows[0]?.ssl!==true)throw Error('PostgreSQL TLS unavailable');
+  console.log('PostgreSQL direct TLS connection verified');
+  const require=createRequire(new URL('../providers/medusa/package.json',import.meta.url));
+  const Redis=require('ioredis');
+  const redis=new Redis(env.REDIS_URL,{lazyConnect:true,connectTimeout:5000,commandTimeout:5000,maxRetriesPerRequest:0,retryStrategy:()=>null});
+  redis.on('error',()=>{});
+  try{await redis.connect();if(await redis.ping()!=='PONG')throw Error('Redis ping failed');console.log('Private Redis authenticated PING verified');}finally{redis.disconnect();}
+  const jobs=[
+   ['schema-and-links',['db:migrate','--skip-search','--skip-scripts','--execute-safe-links'],240000],
+   ['search-indexes',['db:migrate:search','--execute-safe-search'],240000],
+   ['data-scripts',['db:migrate:scripts'],240000],
+   ['seed-drafts',['exec','./src/scripts/seed-drafts.ts'],240000],
+   ['seed-repeat',['exec','./src/scripts/seed-drafts.ts'],240000]
+  ];
+  for(const [label,args,timeout] of jobs){stage=label;await runPhase(label,args,env,dir,timeout);}
  }
  stage='verify';
  if(name==='medusa'){
