@@ -1,0 +1,3 @@
+# Medusa inventory runtime
+
+Live staging has 48 inventory items, 48 inventory-managed variants, zero stock locations and zero inventory levels. No verified physical stock quantities are supplied. Fix TS7006 in the draft API endpoint and run native Medusa stock-location and inventory level creation/update workflows against the disposable local CI database. The fixture creates one temporary location and zero stock levels for all 48 exact SKUs, updates one fixture to seven and resets it to zero. The script refuses non-CI and non-loopback databases and any Railway environment. Never copy fixture quantities to staging. A real location and source-backed stock quantities are required for live inventory synchronization. No new hosting or paid service.
