@@ -1,0 +1,37 @@
+name: Contabo authenticated bootstrap check
+on:
+  push:
+    branches: ['dev/v29-contabo-bridge']
+    paths:
+      - '.github/workflows/contabo-bootstrap.yml'
+permissions: {}
+concurrency:
+  group: contabo-bootstrap
+  cancel-in-progress: false
+jobs:
+  authenticate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check authorized root SSH access without changing server
+        env:
+          SSHPASS: ${{ secrets.CONTABO_TEMP_ROOT_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$SSHPASS" ]; then
+            echo "::error::Temporary bootstrap secret not configured."
+            exit 1
+          fi
+          if ! command -v sshpass >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq sshpass
+          fi
+          umask 077
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          timeout 15 ssh-keyscan -T 8 -t ed25519 176.57.188.79 > "$f" 2>/dev/null
+          actual=$(ssh-keygen -lf "$f" | awk '{print $2}' | sort -u)
+          test "$actual" = 'SHA256:Brss8IQzNxUnW1H96logoAw9tC6XJvNM4a+nu8FcFQ8' || { echo "::error::Host fingerprint mismatch"; exit 1; }
+          sshpass -e ssh -T -o ConnectTimeout=12 -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password -o PubkeyAuthentication=no -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$f" root@176.57.188.79 'hostname; id -u; systemctl is-active docker; docker ps --format "{{.Names}} {{.Status}}"; free -h; df -h /'
+          echo "Authenticated read-only bootstrap check completed."
