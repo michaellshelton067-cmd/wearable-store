@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-import {readFileSync,realpathSync} from 'node:fs';
+import {realpathSync} from 'node:fs';
 import {resolve,dirname,basename} from 'node:path';
 const services=['admin','storefront','medusa','payload','redis'];
 export function validateRelease(config){
@@ -28,7 +28,8 @@ async function main(){
  for(const file of files){const config=JSON.parse(compose(file,['config','--format','json']));validateRelease(config);for(const s of Object.values(config.services))run(['image','inspect',s.image]);}
  if(!apply){console.log('Release manifests and local immutable images validated; no deployment performed.');return;}
  if(process.env.WEARABLE_RELEASE_APPROVED!=='true')throw Error('Explicit release approval required');
- const healthy=async()=>{try{const h=await fetch('http://127.0.0.1:13000/api/healthz',{signal:AbortSignal.timeout(5000)});const d=await h.json();if(!h.ok||d.variants!==48||d.checkout_available!==false)return false;for(const p of ['http://127.0.0.1:14174/healthz','http://127.0.0.1:19000/health','http://127.0.0.1:13001/api/healthz'])if(!(await fetch(p,{signal:AbortSignal.timeout(5000)})).ok)return false;return true;}catch{return false;}};
+ const probe=async()=>{try{const h=await fetch('http://127.0.0.1:13000/api/healthz',{signal:AbortSignal.timeout(5000)});const d=await h.json();if(!h.ok||d.variants!==48||d.checkout_available!==false)return false;for(const p of ['http://127.0.0.1:14174/healthz','http://127.0.0.1:19000/health','http://127.0.0.1:13001/api/healthz'])if(!(await fetch(p,{signal:AbortSignal.timeout(5000)})).ok)return false;return true;}catch{return false;}};
+ const healthy=async()=>{for(let i=0;i<20;i++){if(await probe())return true;await new Promise(r=>setTimeout(r,3000));}return false;};
  const r=await releaseSwitch({candidate:files[0],previous:files[1],apply:async f=>{compose(f,['up','-d','--no-build','--pull','never','--wait','--wait-timeout','120']);},healthy});console.log(JSON.stringify(r));if(r.rollback)process.exitCode=1;
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)main().catch(()=>{console.error('Release validation or switching failed. Inspect approved local manifests and service health.');process.exitCode=1;});
