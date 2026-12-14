@@ -16,6 +16,7 @@ import { emailSandbox,shippingQuote } from './src/sandbox-services.mjs';
 import { pricingRule,marketingRule,seoAudit } from './src/commerce-intelligence.mjs';
 import { generateContentDraft } from './src/ai-content.mjs';
 import { connectAggregateCache } from './src/aggregate-cache.mjs';
+import { procurementPlan,reconcileSettlement,profitReport,funnelReport,experimentReport,assistantReview,integrationRegistry,readSupplierFeed } from './src/enterprise-commerce.mjs';
 import { contribution } from './src/catalog-intelligence.mjs';
 const runtime=adminRuntime();
 const port=runtime.port;
@@ -94,6 +95,28 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1,'/account':1,'/acc
  if(req.method==='GET'&&path==='/api/admin/reviews')return stores.accounts?json(res,200,await stores.accounts.listReviews()):json(res,503,{error:'Account sandbox unavailable'});
  const reviewMatch=/^\/api\/admin\/reviews\/(\d{1,18})$/.exec(path);
  if(req.method==='PATCH'&&reviewMatch){if(!stores.accounts)return json(res,503,{error:'Account sandbox unavailable'});const input=await body(req);return json(res,200,await stores.accounts.moderate(reviewMatch[1],input.state));}
+ if(req.method==='GET'&&path==='/api/admin/enterprise'){
+  const metrics=operationsMetrics(await db.list(),await editorial.list());
+  return json(res,200,{enabled:!!stores.enterprise,writes_paused:process.env.CATALOG_WRITES_PAUSED==='true',integrations:integrationRegistry(),assistant:assistantReview(metrics),external_actions:false});
+ }
+ const enterprisePreview=/^\/api\/admin\/enterprise-preview\/(procurement|settlement|profit|funnel|experiment)$/.exec(path);
+ if(req.method==='POST'&&enterprisePreview){const handlers={procurement:procurementPlan,settlement:reconcileSettlement,profit:profitReport,funnel:funnelReport,experiment:experimentReport};return json(res,200,handlers[enterprisePreview[1]](await body(req)));}
+ if(req.method==='POST'&&path==='/api/admin/enterprise-preview/supplier-feed'){
+  if(process.env.SUPPLIER_FEED_ENABLED!=='true')return json(res,503,{error:'Supplier feed disabled'});
+  return json(res,200,await readSupplierFeed());
+ }
+ if(path.startsWith('/api/admin/enterprise/')){
+  if(!stores.enterprise)return json(res,503,{error:'Enterprise records not enabled'});
+  if(req.method!=='GET'&&process.env.CATALOG_WRITES_PAUSED==='true')return json(res,503,{error:'Catalog maintenance: edits paused'});
+  if(req.method==='GET'&&path==='/api/admin/enterprise/overview')return json(res,200,await stores.enterprise.overview());
+  if(req.method==='POST'&&path==='/api/admin/enterprise/events')return json(res,201,await stores.enterprise.enqueue(await body(req)));
+  if(req.method==='POST'&&path==='/api/admin/enterprise/process-next')return json(res,200,{event:await stores.enterprise.processNext()});
+  if(req.method==='POST'&&path==='/api/admin/enterprise/support')return json(res,201,await stores.enterprise.openCase(await body(req)));
+  const supportMatch=/^\/api\/admin\/enterprise\/support\/([A-Za-z0-9_-]{1,64})$/.exec(path);
+  if(req.method==='GET'&&supportMatch){const c=await stores.enterprise.getCase(supportMatch[1]);return c?json(res,200,c):json(res,404,{error:'Case not found'});}
+  if(req.method==='PATCH'&&supportMatch)return json(res,200,await stores.enterprise.updateCase(supportMatch[1],await body(req)));
+  if(req.method==='POST'&&path==='/api/admin/enterprise/assign')return json(res,200,await stores.enterprise.assign(await body(req)));
+ }
  if(req.method==='GET'&&path==='/api/admin/intelligence'){
   const [metrics,seo]=await Promise.all([cacheRuntime.cache.get('catalog-metrics',async()=>operationsMetrics(await db.list(),await editorial.list())),cacheRuntime.cache.get('seo-audit',async()=>seoAudit(await editorial.list()))]);
   return json(res,200,{metrics,seo,enabled:!!stores.intelligence,writes_paused:process.env.CATALOG_WRITES_PAUSED==='true',external_actions:false});
