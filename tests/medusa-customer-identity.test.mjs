@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {medusaCustomerIdentity} from '../src/medusa-customer-identity.mjs';
+test('identity obtained from authenticated profile',async()=>{const adapter=medusaCustomerIdentity({baseUrl:'https://medusa.example',publishableKey:'pk_fixture',fetchImpl:async(url,options)=>{if(url.pathname==='/auth/customer/emailpass')return {ok:true,json:async()=>({token:'fixture'})};assert.equal(url.pathname,'/store/customers/me');assert.equal(options.headers.Authorization,'Bearer fixture');return {ok:true,json:async()=>({customer:{id:'cus_fixture'}})};}});assert.deepEqual(await adapter.verifyCredentials({email:'fixture@example.com',password:'fixture',customerId:'untrusted'}),{verified:true,customerId:'cus_fixture'});});
+test('invalid credentials fail closed',async()=>{const adapter=medusaCustomerIdentity({baseUrl:'https://medusa.example',publishableKey:'pk_fixture',fetchImpl:async()=>({ok:false})});assert.equal(await adapter.verifyCredentials({email:'fixture@example.com',password:'fixture'}),null);});
+test('insecure remote URL rejected',()=>assert.throws(()=>medusaCustomerIdentity({baseUrl:'http://medusa.example',publishableKey:'fixture'})));
