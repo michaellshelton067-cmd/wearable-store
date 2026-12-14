@@ -22,4 +22,24 @@ export async function getPrivateEditorial({env=process.env,fetchImpl=fetch}={}){
  const parts=[];let size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>32768){await reader.cancel();throw Error('Editorial projection too large');}parts.push(value);}
  return validateEditorial(JSON.parse(Buffer.concat(parts).toString('utf8')));
 }
-export async function previewEditorial(id,options){try{return (await getPrivateEditorial(options))?.get(id)??null;}catch{return null;}}
+// One process-local snapshot for nontransactional editorial text only.
+// No stale-on-error fallback; no caching of stock, quotes or prices.
+export function createEditorialCache({load=getPrivateEditorial,now=Date.now,ttlMs=15000}={}){
+ let snapshot=null,expires=0,pending=null;
+ return async function read(){
+  if(snapshot&&now()<expires)return snapshot;
+  if(pending)return pending;
+  pending=Promise.resolve().then(load).then(value=>{snapshot=value;expires=value?now()+ttlMs:0;return value;}).catch(error=>{snapshot=null;expires=0;throw error;}).finally(()=>{pending=null;});
+  return pending;
+ };
+}
+const readEditorial=createEditorialCache();
+export async function previewEditorial(id,options){
+ try{
+  // Explicit options are isolated for test and alternate configurations.
+  if(!ids.has(id))return null;
+  if(options===undefined&&(process.env.RAILWAY_PUBLIC_DOMAIN||process.env.RAILWAY_TCP_PROXY_DOMAIN||!process.env.DRAFT_CATALOG_URL))return null;
+  return (await (options===undefined?readEditorial():getPrivateEditorial(options)))?.get(id)??null;
+ }catch{return null;}
+}
+

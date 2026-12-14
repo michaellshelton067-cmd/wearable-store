@@ -1,7 +1,7 @@
 name: Verify Next.js storefront
 on:
   push:
-    branches: ['dev/v12-storefront', 'dev/v13-commerce', 'dev/v14-private-storefront', 'dev/storefront-editorial-preview']
+    branches: ['dev/v12-storefront', 'dev/v13-commerce', 'dev/v14-private-storefront', 'dev/storefront-editorial-preview', 'dev/storefront-performance']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -23,3 +23,5 @@ jobs:
       - run: npm install --no-package-lock --no-audit --no-fund
       - run: npm test
       - run: npm run build
+      - name: Production HTTP smoke test and timing
+        run: node scripts/smoke-production.mjs
