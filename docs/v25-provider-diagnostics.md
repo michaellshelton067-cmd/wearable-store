@@ -1,0 +1,3 @@
+# V25 provider initialization verification
+
+Payload migration applied successfully in Neon; ten CMS tables and one migration record confirmed, zero SEO records and zero editor/reader accounts. Medusa's first initializer failed at npm ci before creating any tables. This revision isolates dependency installation from database credentials and reports sanitized error codes and failure categories; no raw logs or secrets. Both lockfiles remain unchanged. The independent locked-install CI workflow checks whether the issue reproduces outside Railway. Do not reinitialize a nonempty database. No additional service or subscription is authorized. The existing catalog remains on Neon, with checkout disabled. Provider runtime hosting is not established by schema initialization.
