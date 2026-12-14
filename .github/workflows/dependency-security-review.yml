@@ -66,7 +66,7 @@ jobs:
       - name: Build patched application
         run: npm run build
         env:
-          DATABASE_URL: postgresql://ci:disposable_ci_only@127.0.0.1:5432/wearable_ci
+          DATABASE_URL: postgresql://ci:disposable_ci_only@127.0.0.1:5432/${{ matrix.directory == 'providers/medusa' && 'wearable_medusa' || 'wearable_payload' }}
           PAYLOAD_SECRET: disposable-payload-ci-only-secret-000000
           JWT_SECRET: disposable-build-only-jwt-0000000000
           COOKIE_SECRET: disposable-build-only-cookie-00000000
