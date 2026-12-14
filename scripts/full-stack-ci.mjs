@@ -45,5 +45,14 @@ try{
  await json(admin+'/api/admin/variants/OR5-GOLD-6',{method:'PATCH',headers:auth,body:JSON.stringify({revision:variant.revision,retail_price_cents:12345,source_note:'Disposable CI price fixture'})});
  const quote=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
  assert.equal(quote.draft_subtotal_cents,24690);assert.equal(quote.price_source,'postgresql-draft');assert.equal(quote.checkout_available,false);assert.equal(quote.inventory_verified,false);
+ const concurrentQuotes=await Promise.all(Array.from({length:12},()=>json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})})));
+ for(const q of concurrentQuotes){
+  assert.equal(q.draft_subtotal_cents,24690);
+  assert.equal(q.checkout_available,false);
+  assert.equal(q.inventory_verified,false);
+ }
+ const after=await json(admin+'/api/admin/catalog',{headers:auth});
+ assert.equal(after.rows.find(v=>v.sku==='OR5-GOLD-6').retail_price_cents,12345);
+ console.log('Concurrent quote consistency and non-mutation verified');
  console.log('Full stack verified: real Medusa and Payload HTTP, PostgreSQL admin edits, CMS comparison, storefront editorial and current-price quote, anonymous denial, checkout disabled');
 }finally{for(const c of children.reverse())c.kill('SIGTERM');}
