@@ -30,6 +30,11 @@ function phaseMarker(line){
  [/Running migration scripts/i,'migration scripts started'],
  [/Migration scripts completed/i,'migration scripts completed'],
  [/Verified draft variants: 48/,'seed verified 48 draft variants'],
+ [/JavaScript heap out of memory|Reached heap limit|Allocation failed/i,'JavaScript heap exhausted'],
+ [/Executing script at/i,'seed script loading'],
+ [/Finished executing script/i,'seed script completed'],
+ [/Error running script/i,'seed script error'],
+ [/Cannot find module|MODULE_NOT_FOUND/i,'module resolution error'],
  [/ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN/i,'network connection error'],
  [/certificate|SELF_SIGNED_CERT|UNABLE_TO_VERIFY/i,'TLS verification error'],
  [/password authentication failed|WRONGPASS|NOAUTH/i,'authentication error'],
@@ -59,7 +64,8 @@ async function runPhase(label,args,env,dir,timeout){
 }
 
 const name=process.argv[2];
-const resume=process.argv[3]==='--resume-verified';
+const seedOnly=process.argv[3]==='--seed-verified';
+const resume=seedOnly||process.argv[3]==='--resume-verified';
 const phases=resume&&name==='medusa';
 const c=configs[name];
 if(!c||(resume?process.argv.length!==4||name!=='medusa':process.argv.length!==3)||process.env.PROVIDER_INIT_APPROVED!=='true')throw Error('Explicit provider initialization required');
@@ -81,7 +87,12 @@ try{
   if(expected.length!==189||JSON.stringify(actual)!==JSON.stringify(expected))throw Error('Migration ledger differs from verified CI');
   const empty=(await db.query("SELECT (SELECT count(*)::int FROM public.product) AS products,(SELECT count(*)::int FROM public.product_variant) AS variants")).rows[0];
   if(empty.products!==0||empty.variants!==0)throw Error('Recovery requires empty product tables');
-  console.log('Verified exact migration checkpoint; resuming standard Medusa migration');
+  if(seedOnly){
+   const scripts=(await db.query("SELECT regexp_replace(script_name,'^.*[/\\\\]','') AS name, finished_at IS NOT NULL AS finished FROM public.script_migrations ORDER BY name")).rows;
+   const expectedScripts=['backfill-refund-status.js','migrate-normalize-currency-codes-normalization.js','migrate-product-option-link-ids.js','migrate-product-shipping-profile.js','migrate-tax-region-provider.js','reconcile-inventory-reserved-quantity.js'];
+   if(JSON.stringify(scripts.map(x=>x.name))!==JSON.stringify(expectedScripts)||scripts.some(x=>!x.finished))throw Error('Data migration ledger differs from successful CI');
+   console.log('Verified completed data migrations; seed-only execution approved');
+  }else console.log('Verified exact migration checkpoint; resuming standard Medusa migration');
  }
  // Child environment intentionally excludes catalog, admin and other provider credentials.
  const env={PATH:process.env.PATH,HOME:process.env.HOME,LANG:'C.UTF-8',NODE_ENV:'development',DATABASE_URL:url.toString(),NEXT_TELEMETRY_DISABLED:'1',CI:'true',MEDUSA_TELEMETRY_DISABLED:'true',JWT_SECRET:randomBytes(32).toString('hex'),COOKIE_SECRET:randomBytes(32).toString('hex'),PAYLOAD_SECRET:randomBytes(32).toString('hex'),STORE_CORS:'http://localhost:3000',ADMIN_CORS:'http://localhost:9000',AUTH_CORS:'http://localhost:9000',ALLOW_DRAFT_SEED:'true'};
@@ -136,7 +147,11 @@ try{
    ['seed-drafts',['exec','./src/scripts/seed-drafts.ts'],240000],
    ['seed-repeat',['exec','./src/scripts/seed-drafts.ts'],240000]
   ];
-  for(const [label,args,timeout] of jobs){stage=label;await runPhase(label,args,env,dir,timeout);}
+  for(const [label,args,timeout] of (seedOnly?jobs.slice(3):jobs)){
+   stage=label;
+   const seedEnv=label.startsWith('seed-')?{...env,TS_NODE_TRANSPILE_ONLY:'true',NODE_OPTIONS:'--max-old-space-size=640'}:env;
+   await runPhase(label,args,seedEnv,dir,timeout);
+  }
  }
  stage='verify';
  if(name==='medusa'){
