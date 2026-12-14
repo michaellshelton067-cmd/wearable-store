@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   reconnect:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Verify pinned host identity and authenticate
@@ -35,4 +35,4 @@ jobs:
           test "$actual" = "$expected" || { echo 'Host key mismatch; refusing authentication'; exit 1; }
           echo 'PASS: pinned SSH host key'
           command -v sshpass >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq sshpass; }
-          sshpass -e ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known" -o ConnectTimeout=12 -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no "root@$host" 'set -e; echo "PASS: authenticated SSH"; id -un; uptime; df -h /; free -m; if test -d /opt/wearable-private-v34; then echo "PASS: deployment directory exists"; for f in admin.env medusa.env payload.env compose.yml; do if test -s /opt/wearable-private-v34/$f; then echo "$f: present"; else echo "$f: missing"; fi; done; fi; docker images --filter reference=wearable-private-v34-* --format "{{.Repository}}:{{.Tag}} {{.Size}}"; docker ps --format "{{.Names}}: {{.Status}}"'
+          sshpass -e ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known" -o ConnectTimeout=12 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no "root@$host" 'set -e; echo "PASS: authenticated SSH"; id -un; uptime; df -h /; free -m; if test -d /opt/wearable-private-v34; then echo "PASS: deployment directory exists"; for f in admin.env medusa.env payload.env compose.yml; do if test -s /opt/wearable-private-v34/$f; then echo "$f: present"; else echo "$f: missing"; fi; done; fi; docker images --filter reference=wearable-private-v34-* --format "{{.Repository}}:{{.Tag}} {{.Size}}"; docker ps --format "{{.Names}}: {{.Status}}"; for path in 14174/healthz 13000/api/healthz 13001/api/healthz 19000/health; do printf "Runtime %s: " "$path"; curl -sS --max-time 5 -o /dev/null -w "%{http_code}\\n" "http://127.0.0.1:$path" 2>/dev/null || true; done'
