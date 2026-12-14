@@ -1,7 +1,7 @@
 name: Verify provider runtimes
 on:
   push:
-    branches: ['dev/v15-provider-integration','dev/v16-provider-runtime']
+    branches: ['dev/v15-provider-integration','dev/v16-provider-runtime','dev/v17-provider-release']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -63,6 +63,14 @@ jobs:
           done
           tail -n 100 /tmp/medusa-ci.log
           exit 1
+      - name: Retain tested Medusa dependency lockfile
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: medusa-reviewed-candidate
+          path: providers/medusa/package-lock.json
+          if-no-files-found: error
+          retention-days: 14
   payload:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -111,3 +119,15 @@ jobs:
           done
           tail -n 100 /tmp/payload-ci.log
           exit 1
+      - name: Retain tested Payload schema and lockfile
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: payload-reviewed-candidate
+          path: |
+            providers/payload/package-lock.json
+            providers/payload/migrations/
+            providers/payload/src/migrations/
+            providers/payload/app/(payload)/admin/importMap.js
+          if-no-files-found: error
+          retention-days: 14
