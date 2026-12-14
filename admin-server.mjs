@@ -13,6 +13,9 @@ import { accessRole,permits,createRequestMonitor } from './src/admin-security.mj
 import { paymentPreview,emailPreview,recoveryPreview,exportBusinessReport,createAuthThrottle } from './src/commerce-services.mjs';
 import { stripeSandboxSession,verifyStripeEvent } from './src/sandbox-payments.mjs';
 import { emailSandbox,shippingQuote } from './src/sandbox-services.mjs';
+import { pricingRule,marketingRule,seoAudit } from './src/commerce-intelligence.mjs';
+import { generateContentDraft } from './src/ai-content.mjs';
+import { connectAggregateCache } from './src/aggregate-cache.mjs';
 import { contribution } from './src/catalog-intelligence.mjs';
 const runtime=adminRuntime();
 const port=runtime.port;
@@ -27,6 +30,9 @@ async function connect(){
 }
 const stores=usePostgres?await connect():{db:openDraftDb(dbPath),editorial:openEditorial(dbPath)};
 const {db,editorial}=stores;
+const cacheRuntime=await connectAggregateCache();
+let workerTimer=null,workerBusy=false;
+if(stores.intelligence&&process.env.INTERNAL_WORKER_ENABLED==='true'&&process.env.CATALOG_WRITES_PAUSED!=='true'){workerTimer=setInterval(async()=>{if(workerBusy)return;workerBusy=true;try{await stores.intelligence.runNext();}catch{console.error('Internal worker failed');}finally{workerBusy=false;}},5000);workerTimer.unref();}
 const monitor=createRequestMonitor();
 const throttle=createAuthThrottle();
 const viewerToken=process.env.ADMIN_VIEWER_TOKEN;
@@ -88,6 +94,23 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1,'/account':1,'/acc
  if(req.method==='GET'&&path==='/api/admin/reviews')return stores.accounts?json(res,200,await stores.accounts.listReviews()):json(res,503,{error:'Account sandbox unavailable'});
  const reviewMatch=/^\/api\/admin\/reviews\/(\d{1,18})$/.exec(path);
  if(req.method==='PATCH'&&reviewMatch){if(!stores.accounts)return json(res,503,{error:'Account sandbox unavailable'});const input=await body(req);return json(res,200,await stores.accounts.moderate(reviewMatch[1],input.state));}
+ if(req.method==='GET'&&path==='/api/admin/intelligence'){
+  const [metrics,seo]=await Promise.all([cacheRuntime.cache.get('catalog-metrics',async()=>operationsMetrics(await db.list(),await editorial.list())),cacheRuntime.cache.get('seo-audit',async()=>seoAudit(await editorial.list()))]);
+  return json(res,200,{metrics,seo,enabled:!!stores.intelligence,writes_paused:process.env.CATALOG_WRITES_PAUSED==='true',external_actions:false});
+ }
+ if(req.method==='POST'&&path==='/api/admin/pricing-rule')return json(res,200,pricingRule(await body(req)));
+ if(req.method==='POST'&&path==='/api/admin/marketing-rule')return json(res,200,marketingRule(await body(req)));
+ if(req.method==='POST'&&path==='/api/admin/content-draft'){const input=await body(req);return json(res,200,await generateContentDraft(input.product_id));}
+ if(path.startsWith('/api/admin/intelligence/')){
+  if(!stores.intelligence)return json(res,503,{error:'Intelligence records not enabled'});
+  if(req.method!=='GET'&&process.env.CATALOG_WRITES_PAUSED==='true')return json(res,503,{error:'Catalog maintenance: edits paused'});
+  if(req.method==='GET'&&path==='/api/admin/intelligence/inventory')return json(res,200,await stores.intelligence.inventory());
+  if(req.method==='GET'&&path==='/api/admin/intelligence/segments')return json(res,200,await stores.intelligence.segments());
+  if(req.method==='GET'&&path==='/api/admin/intelligence/jobs')return json(res,200,await stores.intelligence.jobs());
+  if(req.method==='POST'&&path==='/api/admin/intelligence/observation')return json(res,201,await stores.intelligence.observe(await body(req)));
+  if(req.method==='POST'&&path==='/api/admin/intelligence/jobs'){const input=await body(req);return json(res,201,await stores.intelligence.enqueue(input.kind,input.key));}
+  if(req.method==='POST'&&path==='/api/admin/intelligence/run-next')return json(res,200,{job:await stores.intelligence.runNext()});
+ }
  if(req.method==='POST'&&path==='/api/admin/payment-preview')return json(res,200,paymentPreview(await body(req)));
  if(req.method==='POST'&&path==='/api/admin/email-preview')return json(res,200,emailPreview(await body(req)));
  if(req.method==='POST'&&path==='/api/admin/recovery-preview')return json(res,200,recoveryPreview(await body(req)));
@@ -119,4 +142,4 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1,'/account':1,'/acc
  }catch(e){const known=/^(Expected revision|Unknown or immutable field|No changes|Invalid |Source note|Unknown SKU|Unknown page|Revision conflict|Record the source|GTIN already assigned|Request too large|Provide nonnegative)/.test(e.message);if(runtime.privateMode&&!known){console.error('Private admin request failed');return json(res,500,{error:'Request failed'});}return json(res,e.message.startsWith('Revision conflict')?409:400,{error:e.message});}});
 server.maxHeadersCount=64;server.keepAliveTimeout=5000;server.requestTimeout=20000;server.headersTimeout=10000;
 server.listen(port,runtime.bind,()=>{if(runtime.privateMode)console.log('Private admin ready on port '+server.address().port);else console.log('Private admin: http://127.0.0.1:'+server.address().port+'\nSession token: '+runtime.token);});
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(async()=>{try{if(stores.close)await stores.close();else{editorial.close();db.close();}}finally{process.exit(0);}});setTimeout(()=>process.exit(1),8000).unref();});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(async()=>{try{if(workerTimer)clearInterval(workerTimer);await cacheRuntime.close();if(stores.close)await stores.close();else{editorial.close();db.close();}}finally{process.exit(0);}});setTimeout(()=>process.exit(1),8000).unref();});
