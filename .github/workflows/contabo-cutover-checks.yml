@@ -1,0 +1,46 @@
+name: Contabo release safety and backup restore checks
+on:
+  push:
+    branches: ['dev/v29-contabo-bridge']
+    paths: ['.github/workflows/contabo-cutover-checks.yml']
+permissions:
+  contents: read
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test release preflight and private port bindings
+        run: |
+          set -euo pipefail
+          node --test ops/contabo/preflight.test.mjs
+          cd ops/contabo
+          mkdir -m 700 secrets
+          trap 'rm -f secrets/admin.env secrets/medusa.env secrets/payload.env; rmdir secrets' EXIT
+          for name in admin medusa payload; do printf 'DATABASE_URL=disposable-test-only\n' > "secrets/$name.env"; done
+          docker compose -f compose-live.yml config --format json | python3 -c 'import json,sys;c=json.load(sys.stdin);s=c["services"];assert set(s)=={"admin","storefront","medusa","payload","redis"};assert all(p.get("host_ip")=="127.0.0.1" for v in s.values() for p in v.get("ports",[]));assert not s["medusa"].get("ports") and not s["redis"].get("ports");assert s["admin"]["environment"]["CATALOG_WRITES_PAUSED"]=="true";print("PASS: private bindings, no public Medusa/Redis, catalog writes paused")'
+      - name: Verify encrypted backup and restoration using disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+          umask 077
+          d=$(mktemp -d)
+          trap 'docker rm -f backup-test-db >/dev/null 2>&1 || true; rm -rf "$d"' EXIT
+          docker run -d --name backup-test-db -e POSTGRES_USER=smoke -e POSTGRES_PASSWORD=disposable postgres:18 >/dev/null
+          for i in $(seq 1 40); do
+            if docker exec backup-test-db pg_isready -U smoke; then break; fi
+            sleep 2
+          done
+          docker exec backup-test-db createdb -U smoke source_db
+          docker exec backup-test-db createdb -U smoke restored_db
+          docker exec backup-test-db psql -v ON_ERROR_STOP=1 -U smoke -d source_db -c 'CREATE TABLE draft_variants (sku text PRIMARY KEY); INSERT INTO draft_variants SELECT concat('"'DRAFT-'"',i) FROM generate_series(1,48) i;'
+          age-keygen -o "$d/test.agekey" 2>/dev/null
+          recipient=$(age-keygen -y "$d/test.agekey")
+          docker exec backup-test-db pg_dump -U smoke -Fc --no-owner --no-privileges source_db | age -r "$recipient" -o "$d/test.dump.age"
+          age -d -i "$d/test.agekey" "$d/test.dump.age" | docker exec -i backup-test-db pg_restore -U smoke --no-owner --no-privileges --exit-on-error -d restored_db
+          test "$(docker exec backup-test-db psql -U smoke -d restored_db -Atc 'SELECT count(*) FROM draft_variants')" = 48
+          echo 'PASS: encrypted backup restored 48/48 disposable records.'
