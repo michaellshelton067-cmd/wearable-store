@@ -1,5 +1,7 @@
-import {spawn} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {spawn,execFileSync} from 'node:child_process';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 if(process.env.CI!=='true'||process.env.STACK_CI_TEST!=='true'||process.env.RAILWAY_ENVIRONMENT_ID)throw Error('Disposable CI only');
@@ -76,5 +78,18 @@ try{
  assert.equal(recovered.draft_subtotal_cents,24690);
  assert.equal(recovered.checkout_available,false);
  console.log('Storefront restart and persisted pricing verified');
+ const backupDir=mkdtempSync(join(tmpdir(),'wearable-ci-backup-'));
+ const backup=join(backupDir,'catalog.dump');
+ const restoredDb='wearable_catalog_restore_ci';
+ try{
+  execFileSync('pg_dump',['--format=custom','--file='+backup,db('wearable_catalog')],{timeout:60000});
+  execFileSync('createdb',['--maintenance-db='+db('postgres'),restoredDb],{timeout:30000});
+  execFileSync('pg_restore',['--exit-on-error','--no-owner','--no-privileges','--dbname='+db(restoredDb),backup],{timeout:60000});
+  const dump=name=>execFileSync('pg_dump',['--data-only','--no-owner','--no-privileges',db(name)],{encoding:'utf8',timeout:60000}).split('\n').filter(line=>!line.startsWith('\\restrict ')&&!line.startsWith('\\unrestrict ')).join('\n');
+  assert.equal(dump(restoredDb),dump('wearable_catalog'),'Restored catalog data must match source');
+  console.log('Disposable catalog backup and restore verified');
+ }finally{
+  try{execFileSync('dropdb',['--if-exists','--maintenance-db='+db('postgres'),restoredDb],{timeout:30000});}finally{rmSync(backupDir,{recursive:true,force:true});}
+ }
  console.log('Full stack verified: real Medusa and Payload HTTP, PostgreSQL admin edits, CMS comparison, storefront editorial and current-price quote, anonymous denial, checkout disabled');
 }finally{for(const c of children.reverse())c.kill('SIGTERM');}
