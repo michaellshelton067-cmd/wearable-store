@@ -1,0 +1,28 @@
+CREATE SCHEMA IF NOT EXISTS wearable_draft;
+CREATE TABLE IF NOT EXISTS wearable_draft.variants (
+ sku text PRIMARY KEY, finish text NOT NULL, size integer NOT NULL CHECK (size BETWEEN 6 AND 13),
+ reference_price_cents integer NOT NULL CHECK (reference_price_cents > 0),
+ gtin text UNIQUE CHECK (gtin IS NULL OR gtin ~ '^([0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14})$'),
+ stock_quantity integer CHECK (stock_quantity BETWEEN 0 AND 1000000000),
+ retail_price_cents integer CHECK (retail_price_cents BETWEEN 1 AND 1000000000),
+ supplier_cost_cents integer CHECK (supplier_cost_cents BETWEEN 0 AND 1000000000),
+ source_note text CHECK (char_length(source_note) <= 500),
+ revision integer NOT NULL DEFAULT 0 CHECK (revision >= 0),
+ updated_at text,
+ CHECK ((gtin IS NULL AND stock_quantity IS NULL AND retail_price_cents IS NULL AND supplier_cost_cents IS NULL)
+ OR (source_note IS NOT NULL AND length(btrim(source_note)) > 0))
+);
+CREATE TABLE IF NOT EXISTS wearable_draft.audit (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ sku text NOT NULL REFERENCES wearable_draft.variants(sku),
+ old_revision integer NOT NULL, new_revision integer NOT NULL,
+ changed_fields text NOT NULL, created_at text NOT NULL,
+ CHECK (new_revision = old_revision + 1)
+);
+CREATE TABLE IF NOT EXISTS wearable_draft.editorial (
+ page_id text PRIMARY KEY, title text NOT NULL DEFAULT '' CHECK (char_length(title) <= 120),
+ description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 320),
+ keyword text NOT NULL DEFAULT '' CHECK (char_length(keyword) <= 120),
+ review_note text NOT NULL DEFAULT '' CHECK (char_length(review_note) <= 1000),
+ revision integer NOT NULL DEFAULT 0 CHECK (revision >= 0), updated_at text
+);
