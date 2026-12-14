@@ -1,0 +1,5 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {customerSessionRepository,customerSessionCookie,clearCustomerSessionCookie} from '../src/customer-session-repository.mjs';
+test('cookie uses host prefix and security attributes',()=>{const cookie=customerSessionCookie('a'.repeat(64));for(const value of ['__Host-customer_session=','Path=/','Secure','HttpOnly','SameSite=Lax','Max-Age=86400'])assert.ok(cookie.includes(value));assert.throws(()=>customerSessionCookie('invalid; Domain=example.com'));assert.ok(clearCustomerSessionCookie().includes('Max-Age=0'));});
+test('session repository maps database values and parameterizes token lookup',async()=>{const hash='a'.repeat(64),repo=customerSessionRepository({query:async(sql,args)=>{assert.ok(sql.includes('$1'));assert.deepEqual(args,[hash]);return {rows:[{token_hash:hash,customer_id:'fixture',expires_at:new Date(1000),revoked_at:null}]};}});assert.deepEqual(await repo.findSession(hash),{tokenHash:hash,customerId:'fixture',expiresAt:1000,revokedAt:null});});
