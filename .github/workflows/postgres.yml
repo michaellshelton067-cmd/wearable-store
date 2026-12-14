@@ -1,7 +1,7 @@
 name: Verify PostgreSQL draft storage
 on:
   push:
-    branches: ['dev/v11-postgres', 'main']
+    branches: ['dev/v11-postgres', 'dev/v13-commerce', 'main']
   pull_request:
   workflow_dispatch:
 permissions:

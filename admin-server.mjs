@@ -4,6 +4,7 @@ import { readFile,mkdir } from 'node:fs/promises';
 import { openDraftDb } from './src/draft-db.mjs';
 import { openEditorial, workspaceStatus } from './src/workspace.mjs';
 import { openPostgresDrafts } from './src/postgres-drafts.mjs';
+import { projectDraftCatalog } from './src/catalog-projection.mjs';
 import { contribution } from './src/catalog-intelligence.mjs';
 const runtime=adminRuntime();
 const port=runtime.port;
@@ -28,6 +29,7 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  if(req.method==='GET'&&path==='/healthz'&&runtime.privateMode&&(req.headers.host==='healthcheck.railway.app'||isAllowedRequest(req.headers,host))){try{await stores.ping();return json(res,200,{status:'ready'});}catch{return json(res,503,{status:'unavailable'});}}
  if(!isAllowedRequest(req.headers,host))return json(res,403,{error:'Private access only'});
 const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
+ if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectDraftCatalog(await db.list()));
  if(!authorized(req))return json(res,401,{error:'Admin token required'});
  if(req.method==='GET'&&path==='/api/admin/workspace')return json(res,200,{...workspaceStatus(await db.list(),await editorial.list()),storage_backend:usePostgres?'postgresql':'sqlite'});
  if(req.method==='GET'&&path==='/api/admin/editorial')return json(res,200,await editorial.list());

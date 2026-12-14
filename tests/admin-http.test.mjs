@@ -7,11 +7,12 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 test('local administration enforces authentication, origin, revision and draft-only publication', {timeout:15000}, async()=>{
  const dir=mkdtempSync(join(tmpdir(),'wearable-admin-'));
- const child=spawn(process.execPath,['admin-server.mjs'],{env:{...process.env,ADMIN_PORT:'0',DRAFT_DB:join(dir,'test.sqlite')},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,['admin-server.mjs'],{env:{...process.env,ADMIN_PORT:'0',DRAFT_CATALOG_READ_ENABLED:'true',DRAFT_DB:join(dir,'test.sqlite')},stdio:['ignore','pipe','pipe']});
  try{
   const {base,token}=await new Promise((resolve,reject)=>{let output='';child.once('error',reject);child.once('exit',code=>reject(Error('Admin exited before ready: '+code)));child.stdout.on('data',data=>{output+=data;const m=output.match(/Private admin: (http:\/\/127\.0\.0\.1:\d+)\nSession token: ([a-f0-9]{64})/);if(m)resolve({base:m[1],token:m[2]});});});
   const get=(path,opts={})=>fetch(base+path,{...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...opts.headers}});
   assert.equal((await fetch(base+'/api/admin/catalog')).status,401);
+  const projection=await (await fetch(base+'/api/internal/catalog')).json();assert.equal(projection.variants.length,48);assert.equal(projection.checkout_available,false);assert.ok(projection.variants.every(v=>!Object.hasOwn(v,'source_note')&&!Object.hasOwn(v,'supplier_cost_cents')));
   assert.equal((await get('/api/admin/catalog',{headers:{Origin:'https://invalid.example'}})).status,403);
   const html=await fetch(base+'/');assert.equal(html.status,200);assert.match(await html.text(),/Catalog control center/);assert.match(html.headers.get('x-robots-tag'),/noindex/);
   assert.equal((await fetch(base+'/admin.js')).status,200);

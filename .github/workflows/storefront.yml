@@ -1,7 +1,7 @@
 name: Verify Next.js storefront
 on:
   push:
-    branches: ['dev/v12-storefront']
+    branches: ['dev/v12-storefront', 'dev/v13-commerce']
   pull_request:
   workflow_dispatch:
 permissions:
