@@ -1,0 +1,3 @@
+# V14 private storefront
+
+Deploy the storefront directory as a separate Railway service in the existing staging environment. Start with npm run start:private. Set PORT=8080, RAILPACK_NODE_VERSION=22 and DRAFT_CATALOG_URL=http://draft-admin.railway.internal:8080/api/internal/catalog. No public domain or TCP proxy. The readiness route /api/healthz returns 200 only after the upstream catalog is fetched and validated, and a synthetic draft quote is successfully calculated. It discloses only readiness, catalog mode and variant count. Vercel remains protected and reference-only until an authenticated cross-cloud gateway is reviewed. A separate Railway service may incur compute charges. No merchant publication, payments, customer data or live inventory claims.

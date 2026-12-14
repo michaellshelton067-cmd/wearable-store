@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {products} from '../lib/catalog.mjs';
+import {privateRuntime,checkPrivateCatalog} from '../lib/private-runtime.mjs';
+const env={PORT:'8080',RAILWAY_PRIVATE_DOMAIN:'private-storefront.railway.internal',DRAFT_CATALOG_URL:'http://draft-admin.railway.internal:8080/api/internal/catalog'};
+const fixture=()=>({schema_version:1,mode:'private-draft',currency:'USD',checkout_available:false,inventory_verified:false,variants:products.flatMap(p=>p.sizes.map(size=>({id:p.id,size,sku:'OR5-'+p.id.toUpperCase()+'-'+size,reference_price_cents:p.price*100,draft_price_cents:null,revision:0})))});
+test('private service requires private network and backend',()=>{assert.deepEqual(privateRuntime(env),{port:8080,host:'::'});for(const patch of [{RAILWAY_PUBLIC_DOMAIN:'example.com'},{RAILWAY_TCP_PROXY_DOMAIN:'proxy.example'},{DRAFT_CATALOG_URL:''},{DRAFT_CATALOG_URL:'https://public.example/api/internal/catalog'},{PORT:'0'}])assert.throws(()=>privateRuntime({...env,...patch}));});
+test('readiness requires validated upstream catalog, not just a listening server',async()=>{assert.deepEqual(await checkPrivateCatalog({env,fetchImpl:async()=>Response.json(fixture())}),{status:'ready',catalog:'postgresql-draft',variants:48,checkout_available:false});await assert.rejects(checkPrivateCatalog({env,fetchImpl:async()=>new Response('',{status:503})}));const f=fixture();f.variants.pop();await assert.rejects(checkPrivateCatalog({env,fetchImpl:async()=>Response.json(f)}));});
