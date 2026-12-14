@@ -1,0 +1,48 @@
+import {spawnSync} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {Client} from 'pg';
+
+const configs={
+ medusa:{database:'wearable_medusa',role:'medusa_app',variable:'MEDUSA_DATABASE_URL',directory:'medusa',steps:[['npm','ci','--no-audit','--no-fund'],['npm','run','migrate'],['npm','run','seed:drafts'],['npm','run','seed:drafts']]},
+ payload:{database:'wearable_payload',role:'payload_app',variable:'PAYLOAD_DATABASE_URL',directory:'payload',steps:[['npm','ci','--no-audit','--no-fund'],['npm','run','migrate']]}
+};
+const name=process.argv[2];
+const c=configs[name];
+if(!c||process.argv.length!==3||process.env.PROVIDER_INIT_APPROVED!=='true')throw Error('Explicit provider initialization required');
+if(process.env.RAILWAY_PUBLIC_DOMAIN||process.env.RAILWAY_TCP_PROXY_DOMAIN)throw Error('Private execution only');
+const url=new URL(process.env[c.variable]||'');
+if(!['postgres:','postgresql:'].includes(url.protocol)||!url.hostname.endsWith('.neon.tech')||url.hostname.includes('-pooler')||url.pathname!=='/'+c.database||url.username!==c.role||url.searchParams.get('sslmode')!=='verify-full')throw Error('Invalid isolated Neon connection');
+const db=new Client({connectionString:url.toString(),connectionTimeoutMillis:15000,statement_timeout:30000});
+const dir=fileURLToPath(new URL('../providers/'+c.directory+'/',import.meta.url));
+let stage='preflight';
+try{
+ await db.connect();
+ await db.query("SELECT pg_advisory_lock(784211023)");
+ const check=await db.query("SELECT current_database() AS db, current_user AS role, (SELECT count(*)::int FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') AND table_type='BASE TABLE') AS tables");
+ if(check.rows[0].db!==c.database||check.rows[0].role!==c.role||check.rows[0].tables!==0)throw Error('Target must be empty; manual review required');
+ // Child environment intentionally excludes catalog, admin and other provider credentials.
+ const env={PATH:process.env.PATH,HOME:process.env.HOME,LANG:'C.UTF-8',NODE_ENV:'development',DATABASE_URL:url.toString(),NEXT_TELEMETRY_DISABLED:'1',JWT_SECRET:randomBytes(32).toString('hex'),COOKIE_SECRET:randomBytes(32).toString('hex'),PAYLOAD_SECRET:randomBytes(32).toString('hex'),STORE_CORS:'http://localhost:3000',ADMIN_CORS:'http://localhost:9000',AUTH_CORS:'http://localhost:9000',ALLOW_DRAFT_SEED:'true'};
+ if(name==='medusa'){
+  const redis=new URL(process.env.PROVIDER_REDIS_URL||'');
+  if(!['redis:','rediss:'].includes(redis.protocol)||!redis.hostname.endsWith('.railway.internal'))throw Error('Private Redis required');
+  env.REDIS_URL=redis.toString();
+ }
+ for(const [command,...args] of c.steps){
+  stage=args.join(' ');console.log('Provider '+name+' starting '+stage);
+  const r=spawnSync(command,args,{cwd:dir,env,encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:240000,maxBuffer:8*1024*1024});
+  if(r.status!==0||r.error)throw Error('Provider command failed');
+  console.log('Provider '+name+' passed '+stage);
+ }
+ stage='verify';
+ if(name==='medusa'){
+  const result=await db.query("SELECT count(*)::int AS variants,count(DISTINCT v.sku)::int AS unique_skus FROM product_variant v JOIN product p ON p.id=v.product_id WHERE p.status='draft' AND p.handle LIKE 'draft-or5-%' AND p.deleted_at IS NULL AND v.deleted_at IS NULL");
+  if(result.rows[0].variants!==48||result.rows[0].unique_skus!==48)throw Error('Unexpected draft count');
+  console.log('Medusa verified 48 unique draft variants');
+ }else{
+  const result=await db.query("SELECT to_regclass('public.seo_pages') IS NOT NULL AS ready");
+  if(!result.rows[0].ready)throw Error('CMS schema missing');
+  console.log('Payload SEO schema verified');
+ }
+}catch{console.error('Provider initialization stopped at '+stage+'; inspect target before retrying. No credentials printed.');process.exitCode=1;}
+finally{await db.end().catch(()=>{});}
