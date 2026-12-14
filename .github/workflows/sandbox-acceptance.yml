@@ -1,5 +1,6 @@
 name: Verify sandbox commerce persistence and security
 on:
+  workflow_call:
   push:
     branches: ['ops/contabo-ssh-reconnect']
     paths: ['.github/workflows/sandbox-acceptance.yml']
