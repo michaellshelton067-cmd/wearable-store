@@ -1,0 +1,3 @@
+# Private order dashboard
+
+Read-only administration endpoint and dashboard, backed by two narrow Medusa monitor views. Displays aggregate order, fulfillment and inventory record counts and at most 50 order numbers, statuses, creation timestamps and shipment/delivery counts. No customer names, addresses, payment data, order metadata or tracking URLs. Distinguishes no records from unavailable data. No mutation endpoints or misleading enabled controls. Existing medusa_monitor role is the only intended reader. Live fulfillment runtime remains unresolved under the zero-cost constraint; the dashboard is monitoring, not operational checkout.
