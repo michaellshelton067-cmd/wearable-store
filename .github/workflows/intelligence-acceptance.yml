@@ -1,0 +1,65 @@
+name: Verify intelligence, Redis and internal jobs
+on:
+  push:
+    branches: ['ops/contabo-ssh-reconnect']
+    paths: ['.github/workflows/intelligence-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  intelligence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify isolated commerce intelligence
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create intelligence-ci >/dev/null
+          cleanup(){ docker rm -f intel-admin intel-db intel-redis >/dev/null 2>&1 || true; docker network rm intelligence-ci >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name intel-db --network intelligence-ci -e POSTGRES_USER=acceptance -e POSTGRES_PASSWORD=disposable -e POSTGRES_DB=wearable_catalog postgres:18 >/dev/null
+          docker run -d --name intel-redis --network intelligence-ci --network-alias redis redis:8.2 >/dev/null
+          for i in $(seq 1 30); do docker exec intel-db pg_isready -U acceptance -d wearable_catalog && break; sleep 2; done
+          docker exec intel-db pg_isready -U acceptance -d wearable_catalog
+          docker build -f ops/contabo/Dockerfile.admin -t intel-admin .
+          export TEST_TOKEN=$(openssl rand -hex 32)
+          echo "::add-mask::$TEST_TOKEN"
+          docker run -d --name intel-admin --network intelligence-ci -p 127.0.0.1:4174:4174 -e ADMIN_MODE=contabo-private -e PORT=4174 -e DRAFT_STORAGE=postgres -e DATABASE_URL=postgresql://acceptance:disposable@intel-db:5432/wearable_catalog -e ADMIN_ACCESS_TOKEN="$TEST_TOKEN" -e BUSINESS_RECORDS_ENABLED=true -e INTELLIGENCE_ENABLED=true -e AGGREGATE_CACHE_ENABLED=true -e REDIS_URL=redis://redis:6379 intel-admin >/dev/null
+          for i in $(seq 1 60); do if curl -fsS http://127.0.0.1:4174/healthz >/dev/null; then break; fi; sleep 2; done
+          curl -fsS http://127.0.0.1:4174/healthz
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:4174/api/admin/';
+          const headers={Authorization:'Bearer '+process.env.TEST_TOKEN,'Content-Type':'application/json'};
+          async function call(path,method='GET',body,code=200){const r=await fetch(base+path,{method,headers,...(body?{body:JSON.stringify(body)}:{})});assert.equal(r.status,code);return r.json();}
+          const first=await call('intelligence');assert.equal(first.metrics.source,'origin');assert.equal(first.enabled,true);
+          const cached=await call('intelligence');assert.equal(cached.metrics.source,'cache');
+          const c=await call('catalog');const sku=c.rows[0].sku;
+          for(const reference of ['SUP-A','SUP-B'])await call('records/supplier','POST',{reference,name:'Synthetic '+reference,lead_days:4,evidence:'CI fixture'},201);
+          await call('records/customer','POST',{reference:'C-1',segment:'retail',consent:'granted'},201);
+          const obs={supplier_reference:'SUP-A',sku,quantity:3,unit_cost_cents:1000,observed_at:new Date().toISOString(),evidence:'CI fixture'};
+          await call('intelligence/observation','POST',obs,201);
+          await call('intelligence/observation','POST',obs,409);
+          await call('intelligence/observation','POST',{...obs,supplier_reference:'SUP-B',quantity:4,unit_cost_cents:900},201);
+          const inv=await call('intelligence/inventory');assert.equal(inv.items.find(x=>x.sku===sku).reported_units,7);assert.equal(inv.writeback_enabled,false);
+          const seg=await call('intelligence/segments');assert.equal(seg.counts.consented,1);
+          const j=await call('intelligence/jobs','POST',{kind:'inventory_reconcile',key:'CI-ONE'},201);
+          const duplicate=await call('intelligence/jobs','POST',{kind:'inventory_reconcile',key:'CI-ONE'},201);assert.equal(j.id,duplicate.id);
+          const done=await call('intelligence/run-next','POST');assert.equal(done.job.state,'completed');
+          assert.equal((await call('intelligence/run-next','POST')).job,null);
+          const draft=await call('content-draft','POST',{product_id:'gold'});assert.equal(draft.ai_generated,false);assert.equal(draft.publication_enabled,false);
+          const r=await call('pricing-rule','POST',{cost_cents:10000,shipping_cents:0,fee_bps:300,target_margin_bps:2000,minimum_cents:0,maximum_cents:20000});assert.equal(r.proposed_cents,12988);
+          assert.equal((await call('catalog')).rows.find(x=>x.sku===sku).stock_quantity,null);
+          console.log('PASS: actual Redis cache, multi-supplier observations, idempotent jobs, segmentation and no catalog writeback');
+          JS
+          docker stop intel-redis >/dev/null
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';const r=await fetch('http://127.0.0.1:4174/api/admin/intelligence',{headers:{Authorization:'Bearer '+process.env.TEST_TOKEN}});assert.equal(r.status,200);assert.equal((await r.json()).metrics.source,'origin');console.log('PASS: Redis outage falls back to PostgreSQL');
+          JS
+          docker exec intel-admin node scripts/intelligence-benchmark.mjs
+          echo 'PASS: synthetic performance budget'
+          docker exec intel-db psql -U acceptance -d wearable_catalog -Atc "SELECT count(*) FROM wearable_draft.internal_jobs WHERE state='completed'" | grep -x 1
+          echo 'PASS: durable completed job'
