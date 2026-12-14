@@ -63,6 +63,17 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: Verify reproducible installation
         run: npm ci --no-audit --no-fund
+      - name: Build patched application
+        run: npm run build
+        env:
+          DATABASE_URL: postgresql://ci:disposable_ci_only@127.0.0.1:5432/wearable_ci
+          PAYLOAD_SECRET: disposable-payload-ci-only-secret-000000
+          JWT_SECRET: disposable-build-only-jwt-0000000000
+          COOKIE_SECRET: disposable-build-only-cookie-00000000
+          REDIS_URL: redis://127.0.0.1:6379
+          STORE_CORS: http://localhost:3000
+          ADMIN_CORS: http://localhost:9000
+          AUTH_CORS: http://localhost:9000
       - name: Retain candidate for integration review
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
