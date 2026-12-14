@@ -7,6 +7,7 @@ import { openPostgresDrafts } from './src/postgres-drafts.mjs';
 import { projectDraftCatalog } from './src/catalog-projection.mjs';
 import { providerStatus } from './src/provider-status.mjs';
 import { merchantReview,operationsMetrics,orderSummary } from './src/operations-report.mjs';
+import { merchantReviewCsv,inventoryAlerts,campaignDraft,createDraftSnapshot,verifyDraftSnapshot,recentOrders } from './src/advanced-operations.mjs';
 import { contribution } from './src/catalog-intelligence.mjs';
 const runtime=adminRuntime();
 const port=runtime.port;
@@ -37,6 +38,11 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
  if(process.env.CATALOG_WRITES_PAUSED==='true'&&req.method==='PATCH')return json(res,503,{error:'Catalog maintenance: edits paused'});
  if(req.method==='GET'&&path==='/api/admin/workspace'){const workspace=workspaceStatus(await db.list(),await editorial.list());const providers=await providerStatus();workspace.integrations=workspace.integrations.map(i=>providers.find(p=>p.name===i.name)??(i.name==='PostgreSQL'&&usePostgres?{name:i.name,status:'connected_read_only'}:i));return json(res,200,{...workspace,storage_backend:usePostgres?'postgresql':'sqlite'});}
  if(req.method==='GET'&&path==='/api/admin/operations'){const [rows,pages,orders]=await Promise.all([db.list(),editorial.list(),orderSummary()]);return json(res,200,{merchant:merchantReview(rows),analytics:operationsMetrics(rows,pages),orders});}
+ if(req.method==='GET'&&path==='/api/admin/merchant-review.csv'){res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="merchant-review.csv"'});return res.end(merchantReviewCsv(await db.list()));}
+ if(req.method==='GET'&&path==='/api/admin/inventory')return json(res,200,inventoryAlerts(await db.list()));
+ if(req.method==='GET'&&path==='/api/admin/orders')return json(res,200,await recentOrders());
+ if(req.method==='POST'&&path==='/api/admin/campaign-preview')return json(res,200,campaignDraft(await body(req)));
+ if(req.method==='GET'&&path==='/api/admin/snapshot'){const [rows,pages]=await Promise.all([db.list(),editorial.list()]);const snapshot=createDraftSnapshot(rows,pages);verifyDraftSnapshot(snapshot);return json(res,200,snapshot);}
  if(req.method==='GET'&&path==='/api/admin/editorial')return json(res,200,await editorial.list());
  const pageMatch=/^\/api\/admin\/editorial\/([a-z-]+)$/.exec(path);if(req.method==='PATCH'&&pageMatch)return json(res,200,await editorial.update(pageMatch[1],await body(req)));
  if(req.method==='GET'&&path==='/api/admin/catalog')return json(res,200,await db.overview());
