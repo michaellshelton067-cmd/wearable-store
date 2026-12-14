@@ -15,7 +15,7 @@ export async function GET(req: MedusaRequest,res: MedusaResponse) {
  try {
   const query=req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const {data}=await query.graph({entity:'product',fields:['id','handle','status','variants.sku'],filters:{status:'draft'}})
-  const skus=data.filter(p=>p.handle?.startsWith('draft-or5-')).flatMap(p=>(p.variants??[]).map(v=>v?.sku).filter((sku):sku is string=>typeof sku==='string'))
+  const skus=data.filter(p=>p.handle?.startsWith('draft-or5-')).flatMap(p=>(p.variants??[]).map((v:{sku?:unknown}|null)=>v?.sku).filter((sku:unknown):sku is string=>typeof sku==='string'))
   const distinct=new Set(skus)
   const matched=[...distinct].filter(s=>expected.has(s)).length
   return res.json({status:'ready',matched_variants:matched,expected_variants:expected.size,duplicate_variants:skus.length-distinct.size,unexpected_variants:[...distinct].filter(s=>!expected.has(s)).length,product_groups:data.filter(p=>p.handle?.startsWith('draft-or5-')).length,checkout_available:false})

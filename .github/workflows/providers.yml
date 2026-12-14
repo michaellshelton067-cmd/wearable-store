@@ -1,7 +1,7 @@
 name: Verify provider runtimes
 on:
   push:
-    branches: ['dev/v15-provider-integration','dev/v16-provider-runtime','dev/v17-provider-release','dev/v26-medusa-lock-repair','dev/medusa-private-api']
+    branches: ['dev/v15-provider-integration','dev/v16-provider-runtime','dev/v17-provider-release','dev/v26-medusa-lock-repair','dev/medusa-private-api','dev/medusa-inventory-runtime']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -50,6 +50,12 @@ jobs:
       - run: npm run migrate
       - run: npm run seed:drafts
       - run: npm run seed:drafts
+      - name: Verify native inventory lifecycle in disposable CI
+        env:
+          INVENTORY_CI_TEST: 'true'
+          CI: 'true'
+          TS_NODE_TRANSPILE_ONLY: 'true'
+        run: npx --no-install medusa exec ./src/scripts/test-inventory-ci.ts
       - name: Verify compiled server health
         run: |
           ln -s "$(pwd)/node_modules" .medusa/server/node_modules
