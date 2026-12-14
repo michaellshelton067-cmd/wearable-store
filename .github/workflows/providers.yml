@@ -1,15 +1,42 @@
-name: Verify provider scaffolds
+name: Verify provider runtimes
 on:
   push:
-    branches: ['dev/v15-provider-integration']
+    branches: ['dev/v15-provider-integration','dev/v16-provider-runtime']
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  scaffold:
+  medusa:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: providers/medusa
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: wearable_medusa
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:8.2
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://ci:disposable_ci_only@127.0.0.1:5432/wearable_medusa
+      REDIS_URL: redis://127.0.0.1:6379
+      JWT_SECRET: disposable-build-only-jwt-0000000000
+      COOKIE_SECRET: disposable-build-only-cookie-00000000
+      STORE_CORS: http://localhost:3000
+      ADMIN_CORS: http://localhost:9000
+      AUTH_CORS: http://localhost:9000
+      ALLOW_DRAFT_SEED: 'true'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -17,19 +44,70 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --ignore-scripts --no-package-lock --no-audit --no-fund
-        working-directory: providers/medusa
+      - run: npm install --no-audit --no-fund
       - run: npm run build
-        working-directory: providers/medusa
+      - run: npm run migrate
+      - run: npm run seed:drafts
+      - run: npm run seed:drafts
+      - name: Verify compiled server health
+        run: |
+          ln -s "$(pwd)/node_modules" .medusa/server/node_modules
+          cd .medusa/server
+          NODE_ENV=production npm start > /tmp/medusa-ci.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:9000/health; then exit 0; fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          tail -n 100 /tmp/medusa-ci.log
+          exit 1
+  payload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: providers/payload
+    services:
+      postgres:
+        image: postgres:18
         env:
-          DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/wearable_medusa
-          REDIS_URL: redis://127.0.0.1:6379
-          JWT_SECRET: disposable-build-only-jwt-0000000000
-          COOKIE_SECRET: disposable-build-only-cookie-00000000
-          STORE_CORS: http://localhost:3000
-          ADMIN_CORS: http://localhost:9000
-          AUTH_CORS: http://localhost:9000
-      - run: npm install --ignore-scripts --no-package-lock --no-audit --no-fund
-        working-directory: providers/payload
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: wearable_payload
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://ci:disposable_ci_only@127.0.0.1:5432/wearable_payload
+      PAYLOAD_SECRET: disposable-payload-ci-only-secret-000000
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run generate:importmap
+      - run: npm run migrate:create -- initial --skip-empty
+      - run: npm run migrate
       - run: npm run check:config
-        working-directory: providers/payload
+      - run: npm run build
+      - name: Verify CMS and anonymous access denial
+        run: |
+          npm start -- --hostname 127.0.0.1 --port 3000 > /tmp/payload-ci.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/api/healthz; then
+              code=$(curl --silent --output /tmp/payload-response.json --write-out '%{http_code}' http://127.0.0.1:3000/api/seo-pages)
+              case "$code" in 401|403) exit 0;; *) echo "Unexpected anonymous status: $code"; exit 1;; esac
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          tail -n 100 /tmp/payload-ci.log
+          exit 1

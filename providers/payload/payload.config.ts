@@ -1,5 +1,7 @@
 import { buildConfig, type CollectionConfig, type Access } from 'payload'
 import { postgresAdapter } from '@payloadcms/db-postgres'
+import {fileURLToPath} from 'node:url'
+import path from 'node:path'
 
 const db = process.env.DATABASE_URL
 const secret = process.env.PAYLOAD_SECRET
@@ -30,7 +32,8 @@ const seoPages: CollectionConfig = {
 }
 export default buildConfig({
  secret,
- admin:{user:'editors'},
- db:postgresAdapter({pool:{connectionString:db},push:false}),
+ admin:{user:'editors',importMap:{baseDir:path.dirname(fileURLToPath(import.meta.url))}},
+ typescript:{outputFile:path.resolve(path.dirname(fileURLToPath(import.meta.url)),'payload-types.ts')},
+ db:postgresAdapter({pool:{connectionString:db},push:false,disableCreateDatabase:true}),
  collections:[editors,readers,seoPages],
 })
