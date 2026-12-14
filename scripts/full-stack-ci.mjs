@@ -78,6 +78,21 @@ try{
  assert.equal(recovered.draft_subtotal_cents,24690);
  assert.equal(recovered.checkout_available,false);
  console.log('Storefront restart and persisted pricing verified');
+ const adminStopped=new Promise(resolve=>a.once('exit',resolve));
+ a.kill('SIGTERM');
+ await Promise.race([adminStopped,delay(10000).then(()=>{if(a.exitCode===null&&a.signalCode===null)throw Error('Admin shutdown timed out');})]);
+ const outage=await fetch(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]}),signal:AbortSignal.timeout(15000)});
+ if(outage.ok){
+  const fallback=await outage.json();
+  assert.equal(fallback.checkout_available,false);
+  assert.equal(fallback.inventory_verified,false);
+ }else{assert.ok(outage.status>=400);}
+ const adminRecovered=start('.',['admin-server.mjs'],{ADMIN_MODE:'railway-private',PORT:'8080',RAILWAY_PRIVATE_DOMAIN:'draft-admin.railway.internal',ADMIN_ACCESS_TOKEN:adminToken,DRAFT_STORAGE:'postgres',DATABASE_URL:db('wearable_catalog'),DRAFT_CATALOG_READ_ENABLED:'true',MEDUSA_INTERNAL_URL:medusa,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readFileSync('/tmp/wearable-ci-payload-key','utf8')});
+ await ready(admin+'/healthz',adminRecovered);
+ const afterOutage=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
+ assert.equal(afterOutage.draft_subtotal_cents,24690);
+ assert.equal(afterOutage.checkout_available,false);
+ console.log('Admin outage safety and restart recovery verified');
  const backupDir=mkdtempSync(join(tmpdir(),'wearable-ci-backup-'));
  const backup=join(backupDir,'catalog.dump');
  const restoredDb='wearable_catalog_restore_ci';
