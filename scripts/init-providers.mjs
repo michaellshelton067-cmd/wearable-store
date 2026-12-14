@@ -13,6 +13,10 @@ const configs={
 
 // Provider output may include connection strings. Report only recognized phase markers,
 // never arbitrary messages, SQL, stack traces or credentials.
+function safeCode(error){
+ const code=String(error?.code||'');
+ return /^(?:[0-9A-Z]{5}|E[A-Z0-9_]{2,30}|MODULE_NOT_FOUND|ERR_[A-Z0-9_]{2,40})$/.test(code)?code:'unclassified';
+}
 function phaseMarker(line){
  const clean=line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'');
  const rules=[
@@ -107,15 +111,24 @@ try{
   console.log('Provider '+name+' passed '+stage);
  }
  if(phases){
-  stage='connectivity';
-  const tls=await db.query("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()");
-  if(tls.rows[0]?.ssl!==true)throw Error('PostgreSQL TLS unavailable');
-  console.log('PostgreSQL direct TLS connection verified');
+  stage='postgres-client-tls';
+  // Neon terminates TLS at its proxy. pg_stat_ssl reports the backend hop,
+  // not the application's TLS session. Check the actual node-postgres socket.
+  const socket=db.connection.stream;
+  console.log('PostgreSQL client encrypted='+String(socket?.encrypted===true)+' certificate_authorized='+String(socket?.authorized===true));
+  if(socket?.encrypted!==true||socket?.authorized!==true)throw Error('Verified client TLS required');
+  await db.query('SELECT 1');
+  console.log('PostgreSQL verified client TLS and query passed');
+  stage='redis-client-load';
   const require=createRequire(new URL('../providers/medusa/package.json',import.meta.url));
-  const Redis=require('ioredis');
+  const module=require('ioredis');
+  const Redis=module.default||module.Redis||module;
+  console.log('Redis client loaded');
+  stage='redis-private-ping';
   const redis=new Redis(env.REDIS_URL,{lazyConnect:true,connectTimeout:5000,commandTimeout:5000,maxRetriesPerRequest:0,retryStrategy:()=>null});
-  redis.on('error',()=>{});
-  try{await redis.connect();if(await redis.ping()!=='PONG')throw Error('Redis ping failed');console.log('Private Redis authenticated PING verified');}finally{redis.disconnect();}
+  let category='unclassified';
+  redis.on('error',error=>{category=phaseMarker(String(error?.message||''))||safeCode(error);});
+  try{await redis.connect();if(await redis.ping()!=='PONG')throw Error('Redis ping failed');console.log('Private Redis authenticated PING verified');}catch(error){console.error('Redis PING failure category: '+(phaseMarker(String(error?.message||''))||category));throw error;}finally{redis.disconnect();}
   const jobs=[
    ['schema-and-links',['db:migrate','--skip-search','--skip-scripts','--execute-safe-links'],240000],
    ['search-indexes',['db:migrate:search','--execute-safe-search'],240000],
@@ -136,5 +149,5 @@ try{
   if(!result.rows[0].ready)throw Error('CMS schema missing');
   console.log('Payload SEO schema verified');
  }
-}catch{console.error('Provider initialization stopped at '+stage+'; inspect target before retrying. No credentials printed.');process.exitCode=1;}
+}catch(error){console.error('Provider failure category: '+safeCode(error));console.error('Provider initialization stopped at '+stage+'; inspect target before retrying. No credentials printed.');process.exitCode=1;}
 finally{await db.end().catch(()=>{});}
