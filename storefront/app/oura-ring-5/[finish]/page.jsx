@@ -1,0 +1,8 @@
+import Link from 'next/link';
+import {notFound} from 'next/navigation';
+import {products,findProduct,priceLabel} from '../../../lib/catalog.mjs';
+import Ring from '../../../components/ring.jsx';
+import VariantPicker from '../../../components/variant-picker.jsx';
+export function generateStaticParams(){return products.map(p=>({finish:p.id}));}
+export async function generateMetadata({params}){const {finish}=await params;const p=findProduct(finish);return p?{title:'Oura Ring 5 – '+p.name+' (preview)',robots:{index:false,follow:false}}:{};}
+export default async function Finish({params}){const {finish}=await params;const p=findProduct(finish);if(!p)notFound();return <section className="detail"><Link className="link" href="/#collection">← All finishes</Link><div className="detailgrid"><Ring product={p} large/><div><span className="eyebrow">DRAFT PRODUCT / NOT FOR SALE</span><h1>{p.name}</h1><p>Oura Ring 5 · {p.description}</p><h2>{priceLabel(p.price*100)}</h2><p className="muted">Reference price only. Inventory is not verified.</p><div className="swatches" aria-label="Other finishes">{products.map(other=><Link key={other.id} href={'/oura-ring-5/'+other.id} aria-current={p.id===other.id?'page':undefined} title={other.name} style={{'--tone':other.color}}>{other.name}</Link>)}</div><VariantPicker product={p}/></div></div></section>}

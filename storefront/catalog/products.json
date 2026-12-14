@@ -1,0 +1,116 @@
+[
+  {
+    "id": "deep-rose",
+    "name": "Deep Rose",
+    "price": 499,
+    "color": "#c28b77",
+    "dark": "#774536",
+    "label": "New finish",
+    "description": "Warm copper-rose tones",
+    "sizes": [
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ]
+  },
+  {
+    "id": "gold",
+    "name": "Gold",
+    "price": 499,
+    "color": "#d6bc85",
+    "dark": "#79603a",
+    "label": "Redesigned finish",
+    "description": "A lighter golden tone",
+    "sizes": [
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ]
+  },
+  {
+    "id": "stealth",
+    "name": "Stealth",
+    "price": 499,
+    "color": "#454749",
+    "dark": "#161719",
+    "label": "",
+    "description": "Matte black finish",
+    "sizes": [
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ]
+  },
+  {
+    "id": "brushed-silver",
+    "name": "Brushed Silver",
+    "price": 499,
+    "color": "#b4b7b8",
+    "dark": "#686d70",
+    "label": "",
+    "description": "Fine brushed texture",
+    "sizes": [
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ]
+  },
+  {
+    "id": "silver",
+    "name": "Silver",
+    "price": 399,
+    "color": "#d8dbde",
+    "dark": "#777e84",
+    "label": "",
+    "description": "Polished silver finish",
+    "sizes": [
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ]
+  },
+  {
+    "id": "black",
+    "name": "Black",
+    "price": 399,
+    "color": "#414449",
+    "dark": "#08090a",
+    "label": "",
+    "description": "Glossy black finish",
+    "sizes": [
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ]
+  }
+]
