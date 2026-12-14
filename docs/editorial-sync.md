@@ -1,0 +1,3 @@
+# Editorial CMS handoff
+
+The source currently contains six empty drafts and Payload has no editorial records. Add a token-protected admin POST /api/admin/editorial/sync-preview with a supplied CMS snapshot. It performs no writes: only complete, reviewed records can be proposed for create; identical records are unchanged, and differences are conflicts for manual review. No live CMS content is overwritten and indexing remains disabled. The snapshot is supplied by the authorized administrator until the private Payload runtime is connected; this endpoint is not evidence of a live CMS connection. No actual order or fulfillment tests are added until the native cart workflow passes.
