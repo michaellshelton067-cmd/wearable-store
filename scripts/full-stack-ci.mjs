@@ -104,6 +104,23 @@ try{
  const protectedQuote=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
  assert.equal(protectedQuote.draft_subtotal_cents,24690);
  console.log('Stale catalog revision cannot overwrite current pricing');
+ const {Pool}=await import('pg');
+ const {executeSandboxPayment}=await import('../src/sandbox-payment-ledger.mjs');
+ const paymentPool=new Pool({connectionString:db('wearable_catalog')});
+ process.env.SANDBOX_PAYMENT_TEST='true';
+ try{
+  await paymentPool.query(readFileSync('db/payment-operations.sql','utf8'));
+  const request={orderId:'ci-order',operationId:'capture-1',operation:'capture',amountCents:1000,currency:'usd'};
+  const results=await Promise.all(Array.from({length:8},()=>executeSandboxPayment(paymentPool,request)));
+  for(const result of results)assert.deepEqual(result,results[0]);
+  await assert.rejects(()=>executeSandboxPayment(paymentPool,{...request,amountCents:2000}));
+  const refund={...request,operation:'refund',operationId:'refund-1',amountCents:700};
+  const refunds=await Promise.allSettled([executeSandboxPayment(paymentPool,refund),executeSandboxPayment(paymentPool,{...refund,operationId:'refund-2'})]);
+  assert.equal(refunds.filter(x=>x.status==='fulfilled').length,1);
+  const account=(await paymentPool.query('SELECT captured_cents,refunded_cents FROM sandbox_payment_accounts WHERE order_id=$1',['ci-order'])).rows[0];
+  assert.equal(Number(account.captured_cents),1000);assert.equal(Number(account.refunded_cents),700);
+  console.log('Sandbox capture replay and concurrent refund bounds verified');
+ }finally{await paymentPool.end();delete process.env.SANDBOX_PAYMENT_TEST;}
  const backupDir=mkdtempSync(join(tmpdir(),'wearable-ci-backup-'));
  const backup=join(backupDir,'catalog.dump');
  const restoredDb='wearable_catalog_restore_ci';
