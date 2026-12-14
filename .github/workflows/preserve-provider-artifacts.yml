@@ -1,0 +1,59 @@
+name: Preserve verified provider artifacts
+on:
+  push:
+    branches: ['dev/v23-provider-locks']
+    paths: ['.github/workflows/preserve-provider-artifacts.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: dev/v23-provider-locks
+      - name: Retrieve reviewed private artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api repos/michaellshelton067-cmd/wearable-store/actions/artifacts/16714547225/zip > /tmp/payload.zip
+          gh api repos/michaellshelton067-cmd/wearable-store/actions/artifacts/16714537660/zip > /tmp/medusa.zip
+      - name: Verify exact files and install reviewed inputs
+        run: |
+          python3 - <<'PY'
+          import zipfile, hashlib, pathlib
+          groups = [
+              ('/tmp/payload.zip','providers/payload', {
+                  'package-lock.json':'b79b7c6faa9b8ed7b0bf0a6ca22f188ed1221d5ae857c87c4723229bb62f437e',
+                  'migrations/20261214_032822_initial.ts':'3bcfa97c6c0c4fc99602fff9b2e3bebba4cc53fd8e2bfb733c8afbb298fc57d4',
+                  'migrations/20261214_032822_initial.json':'6970bc3518c42bd5097c4c552dc0c94f6db5c6cd3190f67c7af68ca653e41f0f',
+                  'migrations/index.ts':'513cb63ef3fcc8e3d2ed7f64f7bd3195495198cedc9e14424f9518f83d8b5b5d',
+                  'app/(payload)/admin/importMap.js':'7630c56d60fdc374e380cccd866768274f4a865e667d03cd2d12b83a2c2908f4',
+              }),
+              ('/tmp/medusa.zip','providers/medusa', {
+                  'package-lock.json':'56cb8ffc8fd87977a2a13ef9fb5206883b33d86502b34398167a1550420a2ad0',
+              }),
+          ]
+          for archive,root,files in groups:
+              with zipfile.ZipFile(archive) as z:
+                  assert set(z.namelist()) == set(files), 'Unexpected archive contents'
+                  for name,expected in files.items():
+                      data=z.read(name)
+                      assert hashlib.sha256(data).hexdigest()==expected, 'Artifact hash mismatch'
+                      dest=pathlib.Path(root,name)
+                      dest.parent.mkdir(parents=True,exist_ok=True)
+                      dest.write_bytes(data)
+          print('Verified six candidate files against reviewed SHA-256 hashes')
+          PY
+      - name: Commit exact verified files
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --force providers/medusa/package-lock.json providers/payload/package-lock.json providers/payload/migrations/ 'providers/payload/app/(payload)/admin/importMap.js'
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Preserve exact tested provider lockfiles and Payload migration'
+          git push origin HEAD:refs/heads/dev/v23-provider-locks
