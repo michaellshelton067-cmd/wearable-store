@@ -1,5 +1,6 @@
 name: Verify Contabo provider container images
 on:
+  workflow_call:
   push:
     branches: ['dev/v29-contabo-bridge']
     paths: ['.github/workflows/contabo-provider-images.yml']
