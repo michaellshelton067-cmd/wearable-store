@@ -59,6 +59,9 @@ jobs:
           const store=await fetch('http://127.0.0.1:3000/api/healthz');assert.equal(store.status,200);assert.equal((await store.json()).checkout_available,false);
           console.log('PASS: enterprise events, support, experiments, procurement, scoped access and private storefront');
           JS
+          npm install --prefix /tmp/v100-browser --no-audit --no-fund playwright@1.51.1
+          /tmp/v100-browser/node_modules/.bin/playwright install --with-deps chromium
+          NODE_PATH=/tmp/v100-browser/node_modules node tests/browser-v100.cjs
           docker exec ent-db pg_dump -U acceptance -d wearable_catalog -Fc > /tmp/ent.dump
           docker exec ent-db createdb -U acceptance enterprise_recovery
           docker exec -i ent-db pg_restore -U acceptance -d enterprise_recovery --exit-on-error < /tmp/ent.dump
