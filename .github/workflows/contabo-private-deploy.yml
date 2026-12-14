@@ -1,0 +1,141 @@
+name: Deploy private wearable stack to Contabo
+on:
+  push:
+    branches: ['ops/contabo-ssh-reconnect']
+    paths: ['.github/workflows/contabo-private-deploy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: wearable-contabo-private-deployment
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 699a0f0169c5b836ebc337095b3e7eadcbe5f920
+          persist-credentials: false
+      - name: Verify SSH and stage private application source
+        shell: bash
+        env:
+          SSHPASS: ${{ secrets.CONTABO_TEMP_ROOT_PASSWORD }}
+          CATALOG_DATABASE_URL: ${{ secrets.CATALOG_DATABASE_URL || secrets.NEON_CATALOG_DATABASE_URL }}
+          MEDUSA_DATABASE_URL: ${{ secrets.MEDUSA_DATABASE_URL }}
+          PAYLOAD_DATABASE_URL: ${{ secrets.PAYLOAD_DATABASE_URL }}
+          MEDUSA_MONITOR_DATABASE_URL: ${{ secrets.MEDUSA_MONITOR_DATABASE_URL }}
+          PAYLOAD_MONITOR_DATABASE_URL: ${{ secrets.PAYLOAD_MONITOR_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$SSHPASS"
+          host=176.57.188.79
+          known=$(mktemp)
+          tmp=$(mktemp -d)
+          trap 'rm -f "$known"; rm -rf "$tmp"' EXIT
+          ssh-keyscan -T 10 -t ed25519 "$host" > "$known" 2>/dev/null
+          test "$(ssh-keygen -lf "$known" -E sha256 | awk '{print $2}')" = 'SHA256:Brss8IQzNxUnW1H96logoAw9tC6XJvNM4a+nu8FcFQ8'
+          command -v sshpass >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq sshpass; }
+          remote(){ sshpass -e ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known" -o ConnectTimeout=15 -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no "root@$host" "$@"; }
+          remote 'set -eu; docker compose version; df -h /; free -m; install -d -m 700 /opt/wearable-private-v34; test ! -e /opt/wearable-private-v34/source || test -d /opt/wearable-private-v34/source'
+          git archive HEAD | remote 'set -eu; d=/opt/wearable-private-v34/source; mkdir -p "$d"; tar -xf - -C "$d"'
+          echo 'PASS: authenticated source transfer'
+          python3 - "$tmp" <<'PY'
+          import os,sys,pathlib,secrets,urllib.parse
+          root=pathlib.Path(sys.argv[1])
+          required={'CATALOG_DATABASE_URL':'wearable_catalog','MEDUSA_DATABASE_URL':'wearable_medusa','PAYLOAD_DATABASE_URL':'wearable_payload'}
+          missing=[]
+          for k,db in required.items():
+              v=os.getenv(k,'')
+              if not v:
+                  missing.append(k)
+                  continue
+              u=urllib.parse.urlsplit(v)
+              if u.scheme not in ('postgres','postgresql') or not (u.hostname or '').endswith('.neon.tech') or u.path!='/'+db or urllib.parse.parse_qs(u.query).get('sslmode')!=['verify-full'] or any(c in v for c in '\r\n'):
+                  raise SystemExit('Invalid isolated TLS database configuration: '+k)
+          if missing:
+              print('Missing deployment secret names: '+', '.join(missing))
+              sys.exit(0)
+          def write(name,values):
+              p=root/name
+              p.write_text(''.join(k+'='+v+'\n' for k,v in values.items()))
+              p.chmod(0o600)
+          admin={'ADMIN_MODE':'contabo-private','PORT':'4174','DRAFT_STORAGE':'postgres','DATABASE_URL':os.environ['CATALOG_DATABASE_URL'],'ADMIN_ACCESS_TOKEN':secrets.token_hex(32),'DRAFT_CATALOG_READ_ENABLED':'true','CATALOG_WRITES_PAUSED':'true'}
+          for k,db,role in [('MEDUSA_MONITOR_DATABASE_URL','wearable_medusa','medusa_monitor'),('PAYLOAD_MONITOR_DATABASE_URL','wearable_payload','payload_monitor')]:
+              v=os.getenv(k,'')
+              if v:
+                  u=urllib.parse.urlsplit(v)
+                  if u.scheme not in ('postgres','postgresql') or not (u.hostname or '').endswith('.neon.tech') or u.path!='/'+db or u.username!=role or urllib.parse.parse_qs(u.query).get('sslmode')!=['verify-full'] or any(c in v for c in '\r\n'):
+                      raise SystemExit('Invalid monitor configuration: '+k)
+                  admin[k]=v
+          write('admin.env',admin)
+          write('medusa.env',{'DATABASE_URL':os.environ['MEDUSA_DATABASE_URL'],'REDIS_URL':'redis://redis:6379','JWT_SECRET':secrets.token_hex(32),'COOKIE_SECRET':secrets.token_hex(32),'STORE_CORS':'http://127.0.0.1:13000','ADMIN_CORS':'http://127.0.0.1:19000','AUTH_CORS':'http://127.0.0.1:19000'})
+          write('payload.env',{'DATABASE_URL':os.environ['PAYLOAD_DATABASE_URL'],'PAYLOAD_SECRET':secrets.token_hex(32)})
+          PY
+          if [ -f "$tmp/admin.env" ]; then
+            tar -C "$tmp" -cf - admin.env medusa.env payload.env | remote 'set -eu; umask 077; d=/opt/wearable-private-v34; if test -e "$d/admin.env" || test -e "$d/medusa.env" || test -e "$d/payload.env"; then echo "Existing private configuration preserved"; cat >/dev/null; else tar -xf - -C "$d"; fi'
+            echo 'PASS: private runtime configuration staged'
+          fi
+          remote 'bash -se' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/wearable-private-v34/source
+          for component in admin storefront payload medusa; do
+            case "$component" in
+              admin) context=. ;;
+              storefront) context=storefront ;;
+              *) context=providers/$component ;;
+            esac
+            docker build -q -f "ops/contabo/Dockerfile.$component" -t "wearable-private-v34-$component:699a0f0" "$context" >/dev/null
+            echo "PASS: VPS image built: $component"
+          done
+          cd /opt/wearable-private-v34
+          if ! test -s admin.env || ! test -s medusa.env || ! test -s payload.env; then
+            echo 'BLOCKED: database credentials not configured; images built, no services started'
+            exit 1
+          fi
+          cat > compose.yml <<'YAML'
+          services:
+            redis:
+              image: redis:8.2
+              restart: unless-stopped
+            admin:
+              image: wearable-private-v34-admin:699a0f0
+              env_file: admin.env
+              restart: unless-stopped
+              ports: ["127.0.0.1:14174:4174"]
+              networks:
+                default:
+                  aliases: [draft-admin.wearable.internal]
+            storefront:
+              image: wearable-private-v34-storefront:699a0f0
+              environment:
+                PORT: "3000"
+                PRIVATE_DEPLOYMENT: contabo
+                DRAFT_CATALOG_URL: http://draft-admin.wearable.internal:4174/api/internal/catalog
+              restart: unless-stopped
+              ports: ["127.0.0.1:13000:3000"]
+            payload:
+              image: wearable-private-v34-payload:699a0f0
+              env_file: payload.env
+              restart: unless-stopped
+              ports: ["127.0.0.1:13001:3000"]
+            medusa:
+              image: wearable-private-v34-medusa:699a0f0
+              env_file: medusa.env
+              restart: unless-stopped
+              depends_on: [redis]
+              ports: ["127.0.0.1:19000:9000"]
+          YAML
+          chmod 600 compose.yml
+          docker compose -p wearable-private-v34 config --quiet
+          docker compose -p wearable-private-v34 up -d --no-build
+          for endpoint in http://127.0.0.1:14174/healthz http://127.0.0.1:13000/ http://127.0.0.1:13001/api/healthz http://127.0.0.1:19000/health; do
+            ok=0
+            for attempt in $(seq 1 30); do
+              if curl -fsS --max-time 5 "$endpoint" >/dev/null; then ok=1; break; fi
+              sleep 2
+            done
+            if [ "$ok" = 1 ]; then echo "PASS: $endpoint"; else echo "FAIL: $endpoint"; exit 1; fi
+          done
+          docker compose -p wearable-private-v34 ps
+          REMOTE
