@@ -34,7 +34,17 @@ async function payload(env,fetchImpl){
   return {name:'Payload CMS',status:'connected_read_only',editorial_records:d.totalDocs};
  }catch{return {name:'Payload CMS',status:'unavailable'};}
 }
+async function withContaboHealth(provider,index,env,fetchImpl){
+ if(provider.status!=='database_only'||env.ADMIN_MODE!=='contabo-private')return provider;
+ const url=index===0?'http://medusa:9000/health':'http://payload:3000/api/healthz';
+ try{
+  const res=await fetchImpl(url,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(3500)});
+  if(!res.ok)return provider;
+  await res.body?.cancel();
+  return {...provider,status:'runtime_healthy',runtime_verified:true};
+ }catch{return provider;}
+}
 export async function providerStatus({env=process.env,fetchImpl=fetch,read}={}){
  const out=await Promise.all([medusa(env,fetchImpl),payload(env,fetchImpl)]);
- return Promise.all(out.map(async (v,i)=>v.status==='not_connected'?(await providerDatabaseStatus(i===0?'medusa':'payload',{env,read})??v):v));
+ return Promise.all(out.map(async (v,i)=>v.status==='not_connected'?withContaboHealth(await providerDatabaseStatus(i===0?'medusa':'payload',{env,read})??v,i,env,fetchImpl):v));
 }

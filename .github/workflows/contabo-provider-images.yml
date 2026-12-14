@@ -1,0 +1,64 @@
+name: Verify Contabo provider container images
+on:
+  push:
+    branches: ['dev/v29-contabo-bridge']
+    paths: ['.github/workflows/contabo-provider-images.yml']
+permissions:
+  contents: read
+jobs:
+  provider:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [medusa, payload]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and exercise provider using disposable database
+        env:
+          PROVIDER: ${{ matrix.provider }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create provider-test >/dev/null
+          cleanup(){ docker rm -f provider-app provider-db provider-redis >/dev/null 2>&1 || true; docker network rm provider-test >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name provider-db --network provider-test --network-alias db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=build -e POSTGRES_PASSWORD=build -e POSTGRES_DB="wearable_$PROVIDER" postgres:18 >/dev/null
+          docker run -d --name provider-redis --network provider-test --network-alias redis -p 127.0.0.1:6379:6379 redis:8.2 >/dev/null
+          for i in $(seq 1 40); do
+            if docker exec provider-db pg_isready -U build -d "wearable_$PROVIDER"; then break; fi
+            sleep 2
+          done
+          docker exec provider-db pg_isready -U build -d "wearable_$PROVIDER"
+          docker build --network host -f "ops/contabo/Dockerfile.$PROVIDER" -t "wearable-$PROVIDER:contabo-test" "providers/$PROVIDER"
+          url="postgresql://build:build@db:5432/wearable_$PROVIDER"
+          image="wearable-$PROVIDER:contabo-test"
+          if [ "$PROVIDER" = medusa ]; then
+            args=(--network provider-test -e DATABASE_URL="$url" -e REDIS_URL=redis://redis:6379 -e JWT_SECRET=disposable-test-jwt-secret-0000000000 -e COOKIE_SECRET=disposable-test-cookie-secret-0000000 -e ALLOW_DRAFT_SEED=true)
+            docker run --rm "${args[@]}" -w /app "$image" npm run migrate
+            docker run --rm "${args[@]}" -w /app "$image" npm run seed:drafts
+            docker run --rm "${args[@]}" -w /app "$image" npm run seed:drafts
+            docker exec provider-db psql -U build -d wearable_medusa -Atc "SELECT CASE WHEN count(*)=48 AND count(DISTINCT v.sku)=48 AND count(DISTINCT p.id)=6 THEN 1 ELSE 0 END FROM product_variant v JOIN product p ON p.id=v.product_id WHERE p.status='draft' AND p.handle LIKE 'draft-or5-%' AND p.deleted_at IS NULL AND v.deleted_at IS NULL" | grep -x 1
+            docker run -d --name provider-app "${args[@]}" "$image" >/dev/null
+            path=http://127.0.0.1:9000/health
+          else
+            args=(--network provider-test -e DATABASE_URL="$url" -e PAYLOAD_SECRET=disposable-test-payload-secret-0000000000)
+            docker run --rm "${args[@]}" "$image" npm run migrate
+            docker run -d --name provider-app "${args[@]}" "$image" >/dev/null
+            path=http://127.0.0.1:3000/api/healthz
+          fi
+          for i in $(seq 1 90); do
+            if docker exec provider-app node -e 'fetch(process.argv[1]).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' "$path"; then
+              if [ "$PROVIDER" = payload ]; then
+                docker exec provider-app node -e 'fetch("http://127.0.0.1:3000/api/seo-pages").then(r=>process.exit([401,403].includes(r.status)?0:1)).catch(()=>process.exit(1))'
+              fi
+              echo "PASS: $PROVIDER container health and isolated database checks"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs --tail 30 provider-app
+          exit 1
