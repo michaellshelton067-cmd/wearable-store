@@ -17,6 +17,7 @@ import { pricingRule,marketingRule,seoAudit } from './src/commerce-intelligence.
 import { generateContentDraft } from './src/ai-content.mjs';
 import { connectAggregateCache } from './src/aggregate-cache.mjs';
 import { procurementPlan,reconcileSettlement,profitReport,funnelReport,experimentReport,assistantReview,integrationRegistry,readSupplierFeed } from './src/enterprise-commerce.mjs';
+import { enterpriseAssistant } from './src/enterprise-assistant.mjs';
 import { contribution } from './src/catalog-intelligence.mjs';
 const runtime=adminRuntime();
 const port=runtime.port;
@@ -34,6 +35,10 @@ const {db,editorial}=stores;
 const cacheRuntime=await connectAggregateCache();
 let workerTimer=null,workerBusy=false;
 if(stores.intelligence&&process.env.INTERNAL_WORKER_ENABLED==='true'&&process.env.CATALOG_WRITES_PAUSED!=='true'){workerTimer=setInterval(async()=>{if(workerBusy)return;workerBusy=true;try{await stores.intelligence.runNext();}catch{console.error('Internal worker failed');}finally{workerBusy=false;}},5000);workerTimer.unref();}
+let enterpriseTimer=null,enterpriseBusy=false;
+if(stores.enterprise&&process.env.ENTERPRISE_WORKER_ENABLED==='true'&&process.env.CATALOG_WRITES_PAUSED!=='true'){
+ enterpriseTimer=setInterval(async()=>{if(enterpriseBusy)return;enterpriseBusy=true;try{await stores.enterprise.processNext();}catch{console.error('Enterprise worker failed');}finally{enterpriseBusy=false;}},5000);enterpriseTimer.unref();
+}
 const monitor=createRequestMonitor();
 const throttle=createAuthThrottle();
 const viewerToken=process.env.ADMIN_VIEWER_TOKEN;
@@ -98,6 +103,9 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1,'/account':1,'/acc
  if(req.method==='GET'&&path==='/api/admin/enterprise'){
   const metrics=operationsMetrics(await db.list(),await editorial.list());
   return json(res,200,{enabled:!!stores.enterprise,writes_paused:process.env.CATALOG_WRITES_PAUSED==='true',integrations:integrationRegistry(),assistant:assistantReview(metrics),external_actions:false});
+ }
+ if(req.method==='POST'&&path==='/api/admin/enterprise-preview/assistant'){
+  const metrics=operationsMetrics(await db.list(),await editorial.list());return json(res,200,await enterpriseAssistant(metrics));
  }
  const enterprisePreview=/^\/api\/admin\/enterprise-preview\/(procurement|settlement|profit|funnel|experiment)$/.exec(path);
  if(req.method==='POST'&&enterprisePreview){const handlers={procurement:procurementPlan,settlement:reconcileSettlement,profit:profitReport,funnel:funnelReport,experiment:experimentReport};return json(res,200,handlers[enterprisePreview[1]](await body(req)));}
@@ -165,4 +173,4 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1,'/account':1,'/acc
  }catch(e){const known=/^(Expected revision|Unknown or immutable field|No changes|Invalid |Source note|Unknown SKU|Unknown page|Revision conflict|Record the source|GTIN already assigned|Request too large|Provide nonnegative)/.test(e.message);if(runtime.privateMode&&!known){console.error('Private admin request failed');return json(res,500,{error:'Request failed'});}return json(res,e.message.startsWith('Revision conflict')?409:400,{error:e.message});}});
 server.maxHeadersCount=64;server.keepAliveTimeout=5000;server.requestTimeout=20000;server.headersTimeout=10000;
 server.listen(port,runtime.bind,()=>{if(runtime.privateMode)console.log('Private admin ready on port '+server.address().port);else console.log('Private admin: http://127.0.0.1:'+server.address().port+'\nSession token: '+runtime.token);});
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(async()=>{try{if(workerTimer)clearInterval(workerTimer);await cacheRuntime.close();if(stores.close)await stores.close();else{editorial.close();db.close();}}finally{process.exit(0);}});setTimeout(()=>process.exit(1),8000).unref();});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(async()=>{try{if(workerTimer)clearInterval(workerTimer);if(enterpriseTimer)clearInterval(enterpriseTimer);await cacheRuntime.close();if(stores.close)await stores.close();else{editorial.close();db.close();}}finally{process.exit(0);}});setTimeout(()=>process.exit(1),8000).unref();});
