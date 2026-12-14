@@ -45,6 +45,9 @@ jobs:
           assert.deepEqual(h,{status:'ready',catalog:'postgresql-draft',variants:48,checkout_available:false});
           console.log('PASS: storefront readiness uses live database projection');
           const page=await fetch(store+'/');assert.equal(page.status,200);
+          const search=await fetch(store+'/?q=deep%20rose&size=6&sort=price-asc');assert.equal(search.status,200);assert.match(await search.text(),/1<!-- --> finishes found|1 finishes found/);
+          const ret=await fetch(store+'/sandbox-result?session_id=invalid');assert.equal(ret.status,200);assert.match(await ret.text(),/does not confirm payment/);
+          console.log('PASS: storefront search and non-authoritative sandbox return page');
           console.log('PASS: storefront renders');
           assert.equal((await fetch(admin+'/api/admin/catalog')).status,401);
           assert.equal((await fetch(admin+'/api/admin/catalog',{headers:{Authorization:'Bearer invalid'}})).status,401);
