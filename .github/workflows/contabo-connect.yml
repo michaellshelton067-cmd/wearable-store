@@ -1,0 +1,37 @@
+name: Contabo private connectivity check
+on:
+  push:
+    branches: ['dev/v29-contabo-bridge']
+    paths:
+      - '.github/workflows/contabo-connect.yml'
+      - 'ops/contabo/check-trigger.txt'
+permissions:
+  contents: read
+concurrency:
+  group: contabo-connectivity
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VPS_HOST: '176.57.188.79'
+      VPS_FINGERPRINT: 'SHA256:Brss8IQzNxUnW1H96logoAw9tC6XJvNM4a+nu8FcFQ8'
+      DEPLOY_KEY: ${{ secrets.CONTABO_DEPLOY_SSH_KEY }}
+    steps:
+      - name: Verify key and read-only VPS status
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::Add CONTABO_DEPLOY_SSH_KEY in repository Actions secrets first."
+            exit 1
+          fi
+          umask 077
+          temp=$(mktemp -d)
+          trap 'rm -rf "$temp"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$temp/key"
+          ssh-keyscan -T 10 -t ed25519 "$VPS_HOST" > "$temp/known_hosts" 2>/dev/null
+          actual=$(ssh-keygen -lf "$temp/known_hosts" | awk '{print $2}' | sort -u)
+          test "$actual" = "$VPS_FINGERPRINT" || { echo "::error::Host fingerprint mismatch"; exit 1; }
+          ssh -T -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/known_hosts" -i "$temp/key" "wearable-deploy@$VPS_HOST" status
