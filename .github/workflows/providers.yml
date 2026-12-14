@@ -1,7 +1,7 @@
 name: Verify provider runtimes
 on:
   push:
-    branches: ['dev/v15-provider-integration','dev/v16-provider-runtime','dev/v17-provider-release','dev/v26-medusa-lock-repair','dev/medusa-private-api','dev/medusa-inventory-runtime','dev/medusa-pricing-cart']
+    branches: ['dev/v15-provider-integration','dev/v16-provider-runtime','dev/v17-provider-release','dev/v26-medusa-lock-repair','dev/medusa-private-api','dev/medusa-inventory-runtime','dev/medusa-pricing-cart','dev/medusa-order-lifecycle']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -81,6 +81,12 @@ jobs:
           CI: 'true'
           TS_NODE_TRANSPILE_ONLY: 'true'
         run: npx --no-install medusa exec ./src/scripts/test-commerce-ci.ts
+      - name: Verify native order lifecycle and inventory release
+        env:
+          ORDER_CI_TEST: 'true'
+          CI: 'true'
+          TS_NODE_TRANSPILE_ONLY: 'true'
+        run: npx --no-install medusa exec ./src/scripts/test-orders-ci.ts
       - name: Verify exact draft product reconciliation
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT CASE WHEN count(*)=48 AND count(DISTINCT v.sku)=48 AND count(DISTINCT p.id)=6 THEN 1 ELSE 0 END FROM product_variant v JOIN product p ON p.id=v.product_id WHERE p.status='draft' AND p.handle LIKE 'draft-or5-%' AND p.deleted_at IS NULL AND v.deleted_at IS NULL" | grep -x 1
