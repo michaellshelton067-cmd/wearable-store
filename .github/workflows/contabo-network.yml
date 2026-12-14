@@ -1,0 +1,22 @@
+name: Contabo network reachability
+on:
+  push:
+    branches: ['dev/v29-contabo-bridge']
+    paths: ['.github/workflows/contabo-network.yml']
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Test SSH port and pinned server identity without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          f=$(mktemp)
+          trap 'rm -f "$f"' EXIT
+          timeout 15 ssh-keyscan -T 8 -t ed25519 176.57.188.79 > "$f" 2>/dev/null
+          test -s "$f" || { echo "No SSH host key returned"; exit 1; }
+          actual=$(ssh-keygen -lf "$f" | awk '{print $2}' | sort -u)
+          test "$actual" = 'SHA256:Brss8IQzNxUnW1H96logoAw9tC6XJvNM4a+nu8FcFQ8' || { echo "Host fingerprint mismatch"; exit 1; }
+          echo "SSH reachable; expected host key matched. No authentication attempted."
