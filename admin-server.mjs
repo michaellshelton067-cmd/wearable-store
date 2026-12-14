@@ -1,0 +1,31 @@
+import http from 'node:http';
+import { randomBytes,timingSafeEqual } from 'node:crypto';
+import { readFile,mkdir } from 'node:fs/promises';
+import { openDraftDb } from './src/draft-db.mjs';
+import { openEditorial, workspaceStatus } from './src/workspace.mjs';
+import { contribution } from './src/catalog-intelligence.mjs';
+const port=Number(process.env.ADMIN_PORT||4174);
+await mkdir(new URL('./.local-data/',import.meta.url),{recursive:true,mode:0o700});
+const dbPath=process.env.DRAFT_DB||new URL('./.local-data/drafts.sqlite',import.meta.url).pathname;
+const db=openDraftDb(dbPath);
+const editorial=openEditorial(dbPath);
+const token=randomBytes(32).toString('hex');
+const expected=Buffer.from('Bearer '+token);
+const authorized=req=>{const a=Buffer.from(req.headers.authorization||'');return a.length===expected.length&&timingSafeEqual(a,expected);};
+const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
+async function body(req){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>16384)throw Error('Request too large');parts.push(chunk);}return JSON.parse(Buffer.concat(parts).toString());}
+const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+ const host=`127.0.0.1:${server.address().port}`;if(req.headers.host!==host||(req.headers.origin&&req.headers.origin!==`http://${host}`))return json(res,403,{error:'Local access only'});
+ const path=new URL(req.url,'http://localhost').pathname;
+ try{const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
+ if(!authorized(req))return json(res,401,{error:'Admin token required'});
+ if(req.method==='GET'&&path==='/api/admin/workspace')return json(res,200,workspaceStatus(db.list(),editorial.list()));
+ if(req.method==='GET'&&path==='/api/admin/editorial')return json(res,200,editorial.list());
+ const pageMatch=/^\/api\/admin\/editorial\/([a-z-]+)$/.exec(path);if(req.method==='PATCH'&&pageMatch)return json(res,200,editorial.update(pageMatch[1],await body(req)));
+ if(req.method==='GET'&&path==='/api/admin/catalog')return json(res,200,db.overview());
+ if(req.method==='GET'&&path==='/api/admin/audit')return json(res,200,db.audit());
+ if(req.method==='POST'&&path==='/api/admin/contribution')return json(res,200,contribution(await body(req)));
+ const match=/^\/api\/admin\/variants\/([A-Z0-9-]+)$/.exec(path);if(req.method==='PATCH'&&match)return json(res,200,db.update(match[1],await body(req)));
+ return json(res,404,{error:'Not found'});
+ }catch(e){return json(res,e.message.startsWith('Revision conflict')?409:400,{error:e.message});}});
+server.listen(port,'127.0.0.1',()=>console.log(`Private admin: http://127.0.0.1:${server.address().port}\nSession token: ${token}`));

@@ -2,10 +2,12 @@
 
 Private development repository for the wearable retail commerce project.
 
-This commit contains the V10 core catalog and editorial modules, with draft-only tests and a local-only data model. It does not contain the full storefront, UI, supplier assets, deployment bundle, or production infrastructure. Import the remaining reviewed source before connecting automatic deployments.
+## Local administration
+
+Use Node.js 22.13+ and run npm test followed by npm run admin. Open http://127.0.0.1:4174 and enter the local session token shown in your terminal. The server binds to loopback only. Never expose this interim SQLite service or its token to the public internet.
+
+Catalog, SEO drafts, inventory, contribution calculations, and audit history are stored locally. The original V10 archive remains the complete storefront source; the current repository contains its core and adapted administration modules, not the full storefront, media or production commerce backend.
 
 All prices are reference values. Inventory, seller information, manufacturer identifiers, shipping and checkout remain unverified. Publication, live feeds and payments remain disabled.
 
-Run core tests with Node.js 22.13+ and npm test. No external dependencies are required for this subset. Do not expose the interim SQLite database publicly.
-
-Staging: Vercel protected catalog preview; Railway PostgreSQL and Redis staged, not running.
+Staging: protected Vercel catalog preview; Railway PostgreSQL and Redis staged, not running.
