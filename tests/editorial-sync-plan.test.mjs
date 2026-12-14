@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {products} from '../src/catalog-intelligence.mjs';import {planEditorialSync} from '../src/editorial-sync-plan.mjs';
+const source=()=>products.map(p=>({page_id:p.id,revision:0,title:'',description:'',keyword:'',review_note:''}));
+const reviewed=s=>Object.assign(s[0],{title:'Fixture title',description:'Fixture description',keyword:'',review_note:'Reviewed in fixture',revision:2});
+test('empty editorial drafts are not promoted',()=>{const p=planEditorialSync(source(),[]);assert.equal(p.blocked.length,6);assert.equal(p.creates.length,0);assert.equal(p.indexing_enabled,false);});
+test('complete source is proposed once, and exact match is unchanged',()=>{const s=source();reviewed(s);const p=planEditorialSync(s,[]);assert.equal(p.creates.length,1);assert.equal(p.creates[0].source_revision,2);const d={pageId:s[0].page_id,...p.creates[0].content};const next=planEditorialSync(s,[d]);assert.equal(next.unchanged.length,1);assert.equal(next.creates.length,0);});
+test('existing CMS content is never overwritten',()=>{const s=source();reviewed(s);const p=planEditorialSync(s,[{pageId:s[0].page_id,title:'Existing title',description:'Existing copy'}]);assert.equal(p.conflicts.length,1);assert.equal(p.creates.length,0);});
+test('invalid and duplicate page IDs fail closed',()=>{const s=source();assert.throws(()=>planEditorialSync([s[0],...s.slice(0,-1)],[]));assert.throws(()=>planEditorialSync(s,[{pageId:'unknown'}]));});

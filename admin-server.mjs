@@ -7,6 +7,7 @@ import { openPostgresDrafts } from './src/postgres-drafts.mjs';
 import { projectDraftCatalog } from './src/catalog-projection.mjs';
 import { providerStatus } from './src/provider-status.mjs';
 import { contribution } from './src/catalog-intelligence.mjs';
+import { planEditorialSync } from './src/editorial-sync-plan.mjs';
 const runtime=adminRuntime();
 const port=runtime.port;
 await mkdir(new URL('./.local-data/',import.meta.url),{recursive:true,mode:0o700});
@@ -34,6 +35,7 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
  if(!authorized(req))return json(res,401,{error:'Admin token required'});
  if(process.env.CATALOG_WRITES_PAUSED==='true'&&req.method==='PATCH')return json(res,503,{error:'Catalog maintenance: edits paused'});
  if(req.method==='GET'&&path==='/api/admin/workspace'){const workspace=workspaceStatus(await db.list(),await editorial.list());const providers=await providerStatus();workspace.integrations=workspace.integrations.map(i=>providers.find(p=>p.name===i.name)??(i.name==='PostgreSQL'&&usePostgres?{name:i.name,status:'connected_read_only'}:i));return json(res,200,{...workspace,storage_backend:usePostgres?'postgresql':'sqlite'});}
+ if(req.method==='POST'&&path==='/api/admin/editorial/sync-preview'){const input=await body(req);return json(res,200,planEditorialSync(await editorial.list(),input.cms_snapshot));}
  if(req.method==='GET'&&path==='/api/admin/editorial')return json(res,200,await editorial.list());
  const pageMatch=/^\/api\/admin\/editorial\/([a-z-]+)$/.exec(path);if(req.method==='PATCH'&&pageMatch)return json(res,200,await editorial.update(pageMatch[1],await body(req)));
  if(req.method==='GET'&&path==='/api/admin/catalog')return json(res,200,await db.overview());
