@@ -1,26 +1,33 @@
 import http from 'node:http';
-import { randomBytes,timingSafeEqual } from 'node:crypto';
+import { adminRuntime,isAuthorized,isAllowedRequest } from './src/admin-runtime.mjs';
 import { readFile,mkdir } from 'node:fs/promises';
 import { openDraftDb } from './src/draft-db.mjs';
 import { openEditorial, workspaceStatus } from './src/workspace.mjs';
 import { openPostgresDrafts } from './src/postgres-drafts.mjs';
 import { contribution } from './src/catalog-intelligence.mjs';
-const port=Number(process.env.ADMIN_PORT||4174);
+const runtime=adminRuntime();
+const port=runtime.port;
 await mkdir(new URL('./.local-data/',import.meta.url),{recursive:true,mode:0o700});
 const dbPath=process.env.DRAFT_DB||new URL('./.local-data/drafts.sqlite',import.meta.url).pathname;
 const usePostgres=process.env.DRAFT_STORAGE==='postgres';
 if(process.env.DRAFT_STORAGE&&!['sqlite','postgres'].includes(process.env.DRAFT_STORAGE))throw Error('Invalid DRAFT_STORAGE');
-const stores=usePostgres?await openPostgresDrafts(process.env.DATABASE_URL):{db:openDraftDb(dbPath),editorial:openEditorial(dbPath)};
+async function connect(){
+ for(let attempt=1;attempt<=8;attempt++){
+  try{return await openPostgresDrafts(process.env.DATABASE_URL);}catch(e){if(attempt===8)throw Error('PostgreSQL initialization failed; check the private connection and permissions');if(!runtime.privateMode)throw e;await new Promise(r=>setTimeout(r,2000));}
+ }
+}
+const stores=usePostgres?await connect():{db:openDraftDb(dbPath),editorial:openEditorial(dbPath)};
 const {db,editorial}=stores;
-const token=randomBytes(32).toString('hex');
-const expected=Buffer.from('Bearer '+token);
-const authorized=req=>{const a=Buffer.from(req.headers.authorization||'');return a.length===expected.length&&timingSafeEqual(a,expected);};
+const authorized=req=>isAuthorized(req.headers.authorization,runtime.token);
 const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
 async function body(req){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>16384)throw Error('Request too large');parts.push(chunk);}return JSON.parse(Buffer.concat(parts).toString());}
 const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
- const host=`127.0.0.1:${server.address().port}`;if(req.headers.host!==host||(req.headers.origin&&req.headers.origin!==`http://${host}`))return json(res,403,{error:'Local access only'});
+ const host=runtime.hostFor(server.address().port);
+ try{
  const path=new URL(req.url,'http://localhost').pathname;
- try{const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
+ if(req.method==='GET'&&path==='/healthz'&&runtime.privateMode&&(req.headers.host==='healthcheck.railway.app'||isAllowedRequest(req.headers,host))){try{await stores.ping();return json(res,200,{status:'ready'});}catch{return json(res,503,{status:'unavailable'});}}
+ if(!isAllowedRequest(req.headers,host))return json(res,403,{error:'Private access only'});
+const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
  if(!authorized(req))return json(res,401,{error:'Admin token required'});
  if(req.method==='GET'&&path==='/api/admin/workspace')return json(res,200,{...workspaceStatus(await db.list(),await editorial.list()),storage_backend:usePostgres?'postgresql':'sqlite'});
  if(req.method==='GET'&&path==='/api/admin/editorial')return json(res,200,await editorial.list());
@@ -30,5 +37,7 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  if(req.method==='POST'&&path==='/api/admin/contribution')return json(res,200,contribution(await body(req)));
  const match=/^\/api\/admin\/variants\/([A-Z0-9-]+)$/.exec(path);if(req.method==='PATCH'&&match)return json(res,200,await db.update(match[1],await body(req)));
  return json(res,404,{error:'Not found'});
- }catch(e){return json(res,e.message.startsWith('Revision conflict')?409:400,{error:e.message});}});
-server.listen(port,'127.0.0.1',()=>console.log(`Private admin: http://127.0.0.1:${server.address().port}\nSession token: ${token}`));
+ }catch(e){const known=/^(Expected revision|Unknown or immutable field|No changes|Invalid |Source note|Unknown SKU|Unknown page|Revision conflict|Record the source|GTIN already assigned|Request too large|Provide nonnegative)/.test(e.message);if(runtime.privateMode&&!known){console.error('Private admin request failed');return json(res,500,{error:'Request failed'});}return json(res,e.message.startsWith('Revision conflict')?409:400,{error:e.message});}});
+server.requestTimeout=20000;server.headersTimeout=10000;
+server.listen(port,runtime.bind,()=>{if(runtime.privateMode)console.log('Private admin ready on port '+server.address().port);else console.log('Private admin: http://127.0.0.1:'+server.address().port+'\nSession token: '+runtime.token);});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(async()=>{try{if(stores.close)await stores.close();else{editorial.close();db.close();}}finally{process.exit(0);}});setTimeout(()=>process.exit(1),8000).unref();});
