@@ -1,0 +1,2 @@
+# V12 storefront
+Independent catalog staging application, separate from Railway administration. Run npm install, npm test, npm run build. Deploy only to authenticated staging. No checkout or supplier-confirmed offers, no public indexing, no payment collection. Product art is schematic. The original V10 photos and exact UI are not transferred. This frontend does not read the live database; its quote endpoint uses the draft reference catalog. Dependency ranges still require a reviewed lockfile before production.

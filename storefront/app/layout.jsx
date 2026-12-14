@@ -1,0 +1,4 @@
+import './globals.css';
+import Link from 'next/link';
+export const metadata={title:{default:'Ring Edit | Private catalog',template:'%s | Ring Edit'},description:'Independent wearable product catalog development preview.',robots:{index:false,follow:false,nocache:true}};
+export default function Layout({children}){return <html lang="en"><body><header className="nav"><Link className="wordmark" href="/">Ring Edit</Link><nav aria-label="Main"><Link href="/#collection">Collection</Link><Link href="/draft">Draft cart</Link></nav><span className="private">Private preview</span></header><main>{children}</main><footer><strong>Ring Edit</strong><p>Independent retail development concept, not the official Oura website. Illustrations are schematic. No orders or payments are accepted.</p><p>Reference prices and sizes are unverified for sale.</p></footer></body></html>}

@@ -1,0 +1,1 @@
+export default function Ring({product,large=false}){return <div className={'ring-art'+(large?' large':'')} role="img" aria-label={'Schematic ring illustration, '+product.name+' finish'} style={{'--tone':product.color,'--dark':product.dark}}><div className="ring"><div className="ring-inner"/></div></div>}
