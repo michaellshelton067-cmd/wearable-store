@@ -20,8 +20,9 @@ try{
  await Promise.all([ready(medusa+'/health',m),ready(cms+'/api/healthz',c)]);
  const a=start('.',['admin-server.mjs'],{ADMIN_MODE:'railway-private',PORT:'8080',RAILWAY_PRIVATE_DOMAIN:'draft-admin.railway.internal',ADMIN_ACCESS_TOKEN:adminToken,DRAFT_STORAGE:'postgres',DATABASE_URL:db('wearable_catalog'),DRAFT_CATALOG_READ_ENABLED:'true',MEDUSA_INTERNAL_URL:medusa,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readFileSync('/tmp/wearable-ci-payload-key','utf8')});
  await ready(admin+'/healthz',a);
- const sf=start('storefront',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3180'],{DRAFT_CATALOG_URL:admin+'/api/internal/catalog'});
+ const sf=start('storefront',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3180'],{DRAFT_CATALOG_URL:admin+'/api/internal/catalog',PORT:'3180',RAILWAY_PRIVATE_DOMAIN:'storefront.railway.internal'});
  await ready(store+'/api/healthz',sf);
+ console.log('Connected storefront health verified');
  const w=await json(admin+'/api/admin/workspace',{headers:auth});
  assert.ok(w.integrations.some(x=>x.name==='Medusa'&&x.runtime_verified&&x.matched_variants===48&&x.reconciled));
  assert.ok(w.integrations.some(x=>x.name==='Payload CMS'&&x.runtime_verified&&x.editorial_records===1));
