@@ -1,0 +1,66 @@
+name: Verify integrated private storefront and admin
+on:
+  push:
+    branches: ['ops/contabo-ssh-reconnect']
+    paths: ['.github/workflows/private-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and exercise isolated application stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create wearable-acceptance >/dev/null
+          cleanup(){ docker rm -f wa-admin wa-store wa-db >/dev/null 2>&1 || true; docker network rm wearable-acceptance >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name wa-db --network wearable-acceptance -e POSTGRES_USER=acceptance -e POSTGRES_PASSWORD=disposable -e POSTGRES_DB=wearable_catalog postgres:18 >/dev/null
+          for i in $(seq 1 30); do docker exec wa-db pg_isready -U acceptance -d wearable_catalog && break; sleep 2; done
+          docker exec wa-db pg_isready -U acceptance -d wearable_catalog
+          docker build -f ops/contabo/Dockerfile.admin -t wa-admin .
+          docker build -f ops/contabo/Dockerfile.storefront -t wa-store storefront
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          docker run -d --name wa-admin --network wearable-acceptance --network-alias draft-admin.wearable.internal -e ADMIN_MODE=contabo-private -e PORT=4174 -e DRAFT_STORAGE=postgres -e DATABASE_URL=postgresql://acceptance:disposable@wa-db:5432/wearable_catalog -e ADMIN_ACCESS_TOKEN="$token" -e DRAFT_CATALOG_READ_ENABLED=true -e CATALOG_WRITES_PAUSED=true wa-admin >/dev/null
+          docker run -d --name wa-store --network wearable-acceptance -e PORT=3000 -e PRIVATE_DEPLOYMENT=contabo -e DRAFT_CATALOG_URL=http://draft-admin.wearable.internal:4174/api/internal/catalog wa-store >/dev/null
+          for i in $(seq 1 60); do
+            if docker exec wa-store node -e 'fetch("http://127.0.0.1:3000/api/healthz").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'; then break; fi
+            sleep 2
+          done
+          docker exec -i -e TEST_TOKEN="$token" wa-store node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const admin='http://draft-admin.wearable.internal:4174';
+          const store='http://127.0.0.1:3000';
+          const auth={Authorization:'Bearer '+process.env.TEST_TOKEN};
+          const read=async(url,opts)=>{const r=await fetch(url,opts);assert.equal(r.status,200);return r.json()};
+          const h=await read(store+'/api/healthz');
+          assert.deepEqual(h,{status:'ready',catalog:'postgresql-draft',variants:48,checkout_available:false});
+          console.log('PASS: storefront readiness uses live database projection');
+          const page=await fetch(store+'/');assert.equal(page.status,200);
+          console.log('PASS: storefront renders');
+          assert.equal((await fetch(admin+'/api/admin/catalog')).status,401);
+          assert.equal((await fetch(admin+'/api/admin/catalog',{headers:{Authorization:'Bearer invalid'}})).status,401);
+          assert.equal((await fetch(admin+'/api/admin/catalog',{headers:{...auth,Origin:'https://untrusted.invalid'}})).status,403);
+          console.log('PASS: authentication and origin restrictions');
+          const c=await read(admin+'/api/admin/catalog',{headers:auth});
+          assert.equal(c.count,48);assert.equal(c.checkout_enabled,false);assert.equal(c.publication_enabled,false);
+          const w=await read(admin+'/api/admin/workspace',{headers:auth});
+          assert.equal(w.total,48);assert.equal(w.editorial_count,6);assert.equal(w.storage_backend,'postgresql');
+          assert.equal(w.checkout_enabled,false);assert.equal(w.publication_enabled,false);
+          console.log('PASS: admin catalog, workspace and editorial records');
+          const p=await read(admin+'/api/internal/catalog');
+          assert.equal(p.variants.length,48);assert.equal(p.inventory_verified,false);assert.equal(p.checkout_available,false);
+          for(const v of p.variants)assert.deepEqual(Object.keys(v).sort(),['draft_price_cents','id','reference_price_cents','revision','size','sku']);
+          console.log('PASS: private storefront projection excludes supplier and audit information');
+          const blocked=await fetch(admin+'/api/admin/variants/'+c.rows[0].sku,{method:'PATCH',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({revision:c.rows[0].revision,stock_quantity:1})});
+          assert.equal(blocked.status,503);
+          console.log('PASS: maintenance write lock');
+          JS
+          docker stop wa-admin >/dev/null
+          docker exec wa-store node -e 'fetch("http://127.0.0.1:3000/api/healthz").then(r=>{if(r.status!==503)process.exit(1);console.log("PASS: storefront fails closed on backend outage")}).catch(()=>process.exit(1))'
