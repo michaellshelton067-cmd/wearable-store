@@ -1,0 +1,3 @@
+import Link from 'next/link';
+export const metadata={title:'Order tracking preview',robots:{index:false,follow:false}};
+export default function Orders(){return <section className="collection"><span className="eyebrow">PRIVATE DEVELOPMENT PREVIEW</span><h1>Your orders</h1><p>Order history and shipment tracking will be available after authenticated customer accounts and verified fulfillment are connected.</p><section><h2>Order status</h2><p>No verified customer orders available.</p><ol><li>Payment confirmed</li><li>Order processing</li><li>Shipped</li><li>Delivered</li></ol><p>These are example stages, not the status of an actual order.</p></section><Link href="/checkout">Return to checkout</Link></section>;}
