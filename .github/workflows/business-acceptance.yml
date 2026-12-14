@@ -1,0 +1,67 @@
+name: Verify persistent records and browser administration
+on:
+  push:
+    branches: ['ops/contabo-ssh-reconnect']
+    paths: ['.github/workflows/business-acceptance.yml','tests/browser-admin.cjs']
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise disposable database and browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create business-ci >/dev/null
+          cleanup(){ docker rm -f business-admin business-db >/dev/null 2>&1 || true; docker network rm business-ci >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name business-db --network business-ci -e POSTGRES_USER=acceptance -e POSTGRES_PASSWORD=disposable -e POSTGRES_DB=wearable_catalog postgres:18 >/dev/null
+          for i in $(seq 1 30); do docker exec business-db pg_isready -U acceptance -d wearable_catalog && break; sleep 2; done
+          docker exec business-db pg_isready -U acceptance -d wearable_catalog
+          docker build -f ops/contabo/Dockerfile.admin -t business-admin .
+          export TEST_TOKEN=$(openssl rand -hex 32)
+          export TEST_VIEWER=$(openssl rand -hex 32)
+          echo "::add-mask::$TEST_TOKEN"
+          echo "::add-mask::$TEST_VIEWER"
+          start_admin(){ docker run -d --name business-admin --network business-ci -p 127.0.0.1:4174:4174 -e ADMIN_MODE=contabo-private -e PORT=4174 -e DRAFT_STORAGE=postgres -e DATABASE_URL=postgresql://acceptance:disposable@business-db:5432/wearable_catalog -e ADMIN_ACCESS_TOKEN="$TEST_TOKEN" -e ADMIN_VIEWER_TOKEN="$TEST_VIEWER" -e BUSINESS_RECORDS_ENABLED=true business-admin >/dev/null; for i in $(seq 1 60); do if curl -fsS http://127.0.0.1:4174/healthz >/dev/null; then return 0; fi; sleep 2; done; return 1; }
+          start_admin
+          npm install --prefix /tmp/browser-check --no-audit --no-fund playwright@1.51.1
+          /tmp/browser-check/node_modules/.bin/playwright install --with-deps chromium
+          NODE_PATH=/tmp/browser-check/node_modules node tests/browser-admin.cjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:4174/api/admin/';
+          const headers={Authorization:'Bearer '+process.env.TEST_TOKEN,'Content-Type':'application/json'};
+          async function call(path,method='GET',body,code=200,auth=headers){const r=await fetch(base+path,{method,headers:auth,...(body?{body:JSON.stringify(body)}:{})});assert.equal(r.status,code);return r.json();}
+          const customer={reference:'TEST-C',segment:'retail',consent:'unknown'};
+          await call('records/customer','POST',customer,201);
+          await call('records/customer','POST',customer,409);
+          const c=await call('catalog');const items=[{sku:c.rows[0].sku,quantity:2,unit_cost_cents:1500}];
+          await call('records/purchase','POST',{reference:'MISSING-PO',supplier_reference:'MISSING',items},400);
+          const p=await call('records/purchase','POST',{reference:'TEST-PO',supplier_reference:'TEST-SUP',items},201);assert.equal(p.payload.subtotal_cents,3000);
+          await call('records/purchase/TEST-PO','PATCH',{revision:0,state:'approved_internal'},400);
+          const reviewed=await call('records/purchase/TEST-PO','PATCH',{revision:0,state:'reviewed'});assert.equal(reviewed.revision,1);
+          await call('records/purchase/TEST-PO','PATCH',{revision:0,state:'approved_internal'},409);
+          const approved=await call('records/purchase/TEST-PO','PATCH',{revision:1,state:'approved_internal'});assert.equal(approved.state,'approved_internal');assert.equal(approved.payload.submit_enabled,false);
+          await call('records/customer','GET',null,403,{Authorization:'Bearer '+process.env.TEST_VIEWER});
+          const e=await call('email-preview','POST',{reference:'TEST-C',template:'order_confirmation'});assert.equal(e.send_enabled,false);
+          console.log('PASS: persistent API, supplier integrity, internal purchase lifecycle and access restrictions');
+          JS
+          docker rm -f business-admin >/dev/null
+          start_admin
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const r=await fetch('http://127.0.0.1:4174/api/admin/records/purchase',{headers:{Authorization:'Bearer '+process.env.TEST_TOKEN}});
+          assert.equal(r.status,200);const data=await r.json();assert.equal(data.items.find(x=>x.reference==='TEST-PO').state,'approved_internal');
+          console.log('PASS: purchase records survive admin container restart');
+          JS
+          docker exec business-db psql -U acceptance -d wearable_catalog -Atc "SELECT count(*) FROM wearable_draft.business_events" | grep -x 5
+          echo 'PASS: persistent audit events'
+          for i in $(seq 1 10); do test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4174/api/admin/access)" = 401; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4174/api/admin/access)" = 429
+          echo 'PASS: authentication throttling'
