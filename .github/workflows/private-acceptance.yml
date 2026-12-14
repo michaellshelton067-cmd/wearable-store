@@ -1,5 +1,6 @@
 name: Verify integrated private storefront and admin
 on:
+  workflow_call:
   push:
     branches: ['ops/contabo-ssh-reconnect']
     paths: ['.github/workflows/private-acceptance.yml']
