@@ -600,7 +600,7 @@ export default async function seed({container}: ExecArgs) {
   const {data:existing}=await query.graph({entity:'product',fields:['id','status','variants.sku'],filters:{handle:p.handle}})
   if(existing.length){
    const row=existing[0]
-   if(existing.length!==1 || row.status!=='draft' || row.variants?.length!==p.variants.length || !p.variants.every(v=>row.variants?.some(x=>x?.sku===v.sku))) throw new Error('Existing draft differs; manual review required')
+   if(existing.length!==1 || row.status!=='draft' || row.variants?.length!==p.variants.length || !p.variants.every(v=>row.variants?.some((x: {sku?: string | null} | null | undefined)=>x?.sku===v.sku))) throw new Error('Existing draft differs; manual review required')
   }else{
    await createProductsWorkflow(container).run({input:{products:[{title:p.title,handle:p.handle,status:'draft',options:p.options.map(o=>({title:o.title,values:[...o.values]})),variants:p.variants.map(v=>({...v,options:{...v.options}})),metadata:{...p.metadata}}]}})
   }
