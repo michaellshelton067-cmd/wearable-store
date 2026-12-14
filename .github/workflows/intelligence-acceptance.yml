@@ -1,5 +1,6 @@
 name: Verify intelligence, Redis and internal jobs
 on:
+  workflow_call:
   push:
     branches: ['ops/contabo-ssh-reconnect']
     paths: ['.github/workflows/intelligence-acceptance.yml']
