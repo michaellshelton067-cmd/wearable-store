@@ -1,0 +1,7 @@
+.git
+**/node_modules
+**/.next
+**/.medusa
+**/.local-data
+**/.env
+**/.env.*
