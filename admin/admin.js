@@ -15,7 +15,7 @@ $('connect').onclick=async()=>{
   for(const field of document.querySelectorAll('#seo-form input,#seo-form textarea,#seo-form button,#media-view,#media-alt,#media-caption,#media-form button')){
    field.disabled=readOnly;
   }
-  await load();await loadPayments();await loadLedger();
+  await load();await Promise.all([loadPayments(),loadLedger(),loadTransactions()]);
   $('workspace').hidden=false;
   $('login').hidden=true;
   $('token').value='';
@@ -180,3 +180,24 @@ async function loadLedger(){
  finally{$('ledger-refresh').disabled=false;}
 }
 $('ledger-refresh').onclick=loadLedger;
+async function loadTransactions(){
+ const status=$('transactions-status'),body=$('transactions'),button=$('transactions-refresh');
+ button.disabled=true;
+ body.replaceChildren();
+ try{
+  const data=await api('payments/transactions');
+  if(!data){status.textContent='No provider payment schema in this admin database.';return;}
+  status.textContent=data.length?'Showing '+data.length+' recorded payments.':'No provider payments recorded.';
+  for(const item of data){
+   const row=node('tr'),cell=node('td'),details=node('details');
+   details.append(node('summary',item.id));
+   for(const event of item.history)details.append(node('p',new Date(event.created_at).toLocaleString()+' / '+event.kind));
+   cell.append(details);
+   row.append(node('td',new Date(item.updated_at).toLocaleString()),cell,node('td',item.provider),
+    node('td',item.state),node('td',(item.amount/100).toFixed(2)));
+   body.append(row);
+  }
+ }catch{status.textContent='Provider transaction history unavailable.';}
+ finally{button.disabled=false;}
+}
+$('transactions-refresh').onclick=loadTransactions;

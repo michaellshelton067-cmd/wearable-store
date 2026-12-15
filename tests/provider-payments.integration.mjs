@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHmac} from 'node:crypto';
 import pg from 'pg';
+import {providerReport} from '../src/provider-report.mjs';
 import {saveQuote,beginPayment,reconcile,refundPayment,acceptDelivery} from '../src/provider-payments.mjs';
 
 test('durable ownership, provider lock, replay, recovery and concurrent refunds',async()=>{
@@ -42,6 +43,11 @@ test('durable ownership, provider lock, replay, recovery and concurrent refunds'
   assert.equal(refunds,1);assert.ok(responses.every(x=>x.state==='refunded'));
   await assert.rejects(reconcile(pool,gateway,id));
   const stored=(await pool.query('SELECT * FROM sandbox_payments WHERE id=$1',[id])).rows[0];
+  const entry=(await providerReport(pool)).find(item=>item.id===id);
+  assert.equal(entry.state,'refunded');
+  assert.equal(entry.amount,1250);
+  assert.deepEqual(entry.history.map(e=>e.kind),['refunded','refunding','paid','pending']);
+  assert.doesNotMatch(JSON.stringify(entry),/owner|customer_id|remote_id|refund_id|capture_id|delivery/);
   assert.equal(stored.state,'refunded');assert.ok(!JSON.stringify(stored).includes('not-persisted'));
  }finally{await pool.end();}
 });

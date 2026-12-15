@@ -21,3 +21,6 @@ CREATE TABLE IF NOT EXISTS sandbox_payment_events (
  delivery text UNIQUE,
  created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE INDEX IF NOT EXISTS sandbox_payments_recent ON sandbox_payments(updated_at DESC,id) WHERE provider IS NOT NULL;
+CREATE INDEX IF NOT EXISTS sandbox_payment_history ON sandbox_payment_events(payment_id,id DESC);

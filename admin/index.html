@@ -18,6 +18,11 @@
 <a href="https://developer.paypal.com/dashboard/applications/sandbox" target="_blank" rel="noopener noreferrer">PayPal sandbox dashboard</a></p>
 <button type="button" id="payment-refresh">Refresh connections</button>
 <p id="payment-status" role="status"></p><div id="connections"></div>
+<h3>Provider test transactions</h3>
+<p>Last recorded state for the 50 most recently updated Stripe and PayPal payments. Expand a payment ID for its latest 10 events.</p>
+<button type="button" id="transactions-refresh">Refresh transactions</button>
+<p id="transactions-status" role="status"></p>
+<div class="scroll"><table><thead><tr><th>Updated</th><th>Payment ID and history</th><th>Provider</th><th>State</th><th>USD</th></tr></thead><tbody id="transactions"></tbody></table></div>
 <h3>Local sandbox ledger</h3>
 <p>Internal test transactions only. Reconciliation compares account balances with recorded captures and refunds.</p>
 <button type="button" id="ledger-refresh">Reconcile ledger</button>

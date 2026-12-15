@@ -29,3 +29,9 @@ Use [customer accounts](customer-accounts.md) and [test rates](sandbox-rates.md)
 With the same private configuration, run `node scripts/payment-operator.mjs list` for recent transactions, `node scripts/payment-operator.mjs reconcile UUID` for one provider lookup or `node scripts/payment-operator.mjs refund-full UUID` for an intentional full test refund. These commands require a local CUSTOMER_DATABASE_URL pointing to wearable_payments_ci or wearable_catalog. A timeout keeps the reservation. Reconcile before retrying. Unknown refund IDs lock out resubmission after an hour. Investigate mismatches at the provider. Partial refunds require manual review. No automatic settlement or shipment runs.
 
 Unverified work includes real sandbox redirects, decline and delayed confirmation cases, external webhook delivery, merchant ownership, device eligibility and provider refunds. Keep live activation off.
+
+## Admin transaction history
+
+The existing admin Payments panel reads the 50 most recently updated provider payments in its PostgreSQL database. Expand the internal payment ID for the last 10 state events. Both authenticated roles can read this projection. It excludes customer references, webhook delivery IDs, gateway IDs and provider secrets. Refresh reads recorded state only. Reconcile a payment through the local operator command to request current provider state.
+
+For disposable connected testing, the admin and customer migration must use the same local catalog database for the panel to see payment rows. If using separate databases, use the operator command against the payment database. Never grant the storefront access to admin credentials or the vault key.

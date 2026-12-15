@@ -44,6 +44,10 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
  const role=adminRole(req.headers.authorization,runtime);
  if(!role)return json(res,401,{error:'Admin token required'});
  if(!canAccess(role,req.method,path))return json(res,403,{error:'Read-only session'});
+ if(req.method==='GET'&&path==='/api/admin/payments/transactions'){
+  try{return json(res,200,stores.providerReport?await stores.providerReport():null);}
+  catch{return json(res,503,{error:'Provider transaction history unavailable'});}
+ }
  if(req.method==='GET'&&path==='/api/admin/payments/ledger'){
   try{return json(res,200,stores.sandboxReport?await stores.sandboxReport():null);}
   catch{return json(res,503,{error:'Sandbox ledger unavailable'});}
