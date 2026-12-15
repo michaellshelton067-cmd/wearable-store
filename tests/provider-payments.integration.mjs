@@ -14,6 +14,10 @@ test('durable ownership, provider lock, replay, recovery and concurrent refunds'
  try{
   const ddl=await readFile(new URL('../db/provider-payments.sql',import.meta.url),'utf8');
   await pool.query(ddl);await pool.query(ddl);
+  await pool.query(await readFile(new URL('../db/sandbox-checkout-events.sql',import.meta.url),'utf8'));
+  await pool.query(ddl);
+  await pool.query('SELECT event_id FROM sandbox_webhook_inbox LIMIT 0');
+  await pool.query('SELECT payment_id FROM sandbox_provider_deliveries LIMIT 0');
   let timeout=true,refunds=0,inspections=0;
   const gateway={methods:['stripe','paypal'],async start(row){
    assert.equal(row.amount,1250);
@@ -78,12 +82,12 @@ test('verified webhook retries, dead letters, conflicting payloads and audited e
   assert.ok((await send(event)).retry);
   assert.equal(calls,1);
   for(let i=0;i<2;i++){
-   await pool.query('UPDATE sandbox_webhook_inbox SET retry_at=now() WHERE payment_id=$1',[id.id]);
+   await pool.query('UPDATE sandbox_provider_deliveries SET retry_at=now() WHERE payment_id=$1',[id.id]);
    await send(event);
   }
   assert.ok((await send(event)).dead);
   assert.equal(calls,3);
-  const item=(await pool.query('SELECT * FROM sandbox_webhook_inbox WHERE payment_id=$1',[id.id])).rows[0];
+  const item=(await pool.query('SELECT * FROM sandbox_provider_deliveries WHERE payment_id=$1',[id.id])).rows[0];
   assert.equal(item.status,'dead');
   assert.ok(!JSON.stringify(item).includes('private fixture'));
   down=false;

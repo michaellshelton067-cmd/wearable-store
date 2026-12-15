@@ -158,3 +158,43 @@ test('authorization recovery, conflicting commands, stale events and refund repl
   }
  }finally{await pool.end();}
 });
+
+test('owned retries rotate, expire, revoke, serialize redemption and retain the provider',async()=>{
+ const {paymentAccess}=await import('../src/payment-access.mjs');
+ const url=new URL(process.env.GATEWAY_TEST_URL);
+ assert.equal(url.hostname,'127.0.0.1');assert.equal(url.pathname,'/wearable_gateway_ci');
+ const pool=new pg.Pool({connectionString:url.href});
+ try{
+  const order={id:'order_'+randomUUID(),number:93,total:12.34,currency:'usd',status:'pending',payment:'not_paid',fulfillment:'not_fulfilled'};
+  let state={state:'pending',recovery:'declined'};
+  const gateway={methods:['stripe','paypal'],start:async()=>({remote:'pi_'+randomUUID()}),inspect:async()=>state};
+  const {id}=await bindOrder(pool,'owner',order,gateway);
+  await beginPayment(pool,gateway,{id,provider:'stripe',customerId:'owner'});
+  await reconcile(pool,gateway,id);
+  await pool.query('UPDATE sandbox_payments SET expires_at=now() WHERE id=$1',[id]);
+  const access=(action,token)=>paymentAccess(pool,gateway,'owner',order,action,token);
+  const first=await access('issue');
+  const stored=(await pool.query('SELECT * FROM sandbox_payments WHERE id=$1',[id])).rows[0];
+  assert.equal(stored.recovery_status,'declined');
+  assert.ok(!JSON.stringify(stored).includes(first.token));
+  const second=await access('issue');
+  await assert.rejects(access('redeem',first.token));
+  await assert.rejects(paymentAccess(pool,gateway,'other',order,'redeem',second.token));
+  await assert.rejects(paymentAccess(pool,gateway,'owner',{...order,total:14},'redeem',second.token));
+  await access('cancel');
+  await assert.rejects(access('redeem',second.token));
+  const expired=await access('issue');
+  await pool.query('UPDATE sandbox_payments SET access_until=now() WHERE id=$1',[id]);
+  await assert.rejects(access('redeem',expired.token));
+  const valid=await access('issue');
+  state={state:'pending',recovery:'processing'};
+  await assert.rejects(access('redeem',valid.token));
+  state={state:'pending',recovery:'incomplete'};
+  const winners=(await Promise.allSettled([access('redeem',valid.token),access('redeem',valid.token)])).filter(r=>r.status==='fulfilled');
+  assert.equal(winners.length,1);
+  assert.equal(winners[0].value.id,id);
+  assert.deepEqual(winners[0].value.methods,['stripe']);
+  state={state:'paid',capture:'ch_'+id};
+  await assert.rejects(access('issue'));
+ }finally{await pool.end();}
+});

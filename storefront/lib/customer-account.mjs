@@ -63,6 +63,16 @@ export async function accountState(includeOrders=false){
   const orders=await identityProvider.orders({accessToken,customerId:record.customerId,includeId});
   let offers=[];
   if(includeId)try{offers=await manualOffers(sandboxPool(),record.customerId,orders);}catch{offers=null;}
+  if(offers?.length&&orderMode(process.env)){
+   const {rows}=await sandboxPool().query(`SELECT order_number,recovery_status,state,
+     expires_at<=now() AS expired,access_until>now() AS active
+     FROM sandbox_payments WHERE customer_id=$1 AND medusa_order_id=ANY($2::text[])`,
+    [record.customerId,orders.map(o=>o.id)]);
+   for(const offer of offers){
+    const row=rows.find(r=>Number(r.order_number)===offer.number);
+    if(row&&['pending','quoted'].includes(row.state))offer.recovery=row;
+   }
+  }
   return {state:'signed-in',orders,offers,online:orderMode(process.env)};
  }catch(error){
   return {state:error.message==='Authentication required'?'guest':'unavailable'};
@@ -70,11 +80,11 @@ export async function accountState(includeOrders=false){
 }
 
 export function sandboxPool(){return accountServices().pool;}
-export async function paymentCustomer(request){
+export async function paymentCustomer(request,scope='payment'){
  const {sessions,allowedOrigin,rateLimiter}=accountServices();
  if(request.headers.get('origin')!==allowedOrigin)throw Error('Invalid origin');
  const {customerId}=await readCustomerSession({token:await cookieToken()},sessions);
- if(!customerId||!await rateLimiter.allow('payment:'+customerId))throw Error('Unavailable');
+ if(!customerId||!await rateLimiter.allow(scope+':'+customerId))throw Error('Unavailable');
  return {customerId,origin:allowedOrigin};
 }
 

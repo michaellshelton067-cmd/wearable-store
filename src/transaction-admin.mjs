@@ -37,11 +37,12 @@ export function transactionAdmin(pool,env=process.env,fetchImpl=fetch){
  }
  async function detail(id,editor){
   const result=await pool.query(`SELECT p.id,p.provider,p.state,p.amount,p.updated_at,p.expires_at,p.order_number,p.synced_at,p.authorized_at,p.voided_at,p.native_refunded,p.refunded_minor,p.command,p.command_at,p.recheck_at,
+   p.recovery_status,p.authorization_expires_at,p.access_until,
    CASE WHEN $2 THEN p.remote_id END AS reference,
    CASE WHEN $2 THEN p.capture_id END AS capture,
    CASE WHEN $2 THEN p.refund_id END AS refund,
    coalesce((SELECT json_agg(d ORDER BY d.id DESC) FROM
-    (SELECT id::text,status,attempts,retry_at,updated_at FROM public.sandbox_webhook_inbox
+    (SELECT id::text,status,attempts,retry_at,updated_at FROM public.sandbox_provider_deliveries
      WHERE payment_id=p.id ORDER BY id DESC) d),'[]') AS deliveries,
    coalesce((SELECT json_agg(e ORDER BY e.seq DESC) FROM
     (SELECT id AS seq,kind,created_at FROM public.sandbox_payment_events WHERE payment_id=p.id) e),'[]') AS history,

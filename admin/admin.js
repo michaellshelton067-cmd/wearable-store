@@ -240,6 +240,12 @@ async function showTransaction(verify=false){
    item.command?'Check provider before retrying '+item.command+' with the same payment ID':
    item.authorized_at?'Authorized only. Verify capture or void before shipment.':'Awaiting verified native synchronization';
   txDetail.append(node('p',item.order_number?'Medusa order #'+item.order_number+' / '+syncStatus+' / Fulfillment tracked independently.':'No linked Medusa order. Fulfillment status unavailable.'));
+  if(item.state==='authorized')txDetail.append(node('p',item.authorization_expires_at?
+   'Capture deadline '+new Date(item.authorization_expires_at).toLocaleString():'Check the authorization deadline at the provider.'));
+  if(item.state==='pending'&&Date.parse(item.expires_at)<=Date.now())
+   txDetail.append(node('p','Checkout expired. Verify the provider before treating the attempt as abandoned.'));
+  if(item.recovery_status)txDetail.append(node('p','Recovery / '+item.recovery_status.replaceAll('_',' ')));
+  if(item.access_until)txDetail.append(node('p',(Date.parse(item.access_until)<=Date.now()?'Private link expired ':'Private link expires ')+new Date(item.access_until).toLocaleString()));
   for(const key of ['reference','capture','refund'])if(item[key])txDetail.append(node('p',key+' / '+item[key]));
   if(!readOnly){
    const panel=node('div');

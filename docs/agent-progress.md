@@ -107,3 +107,9 @@ The initial native refund replay exposed a changed net order total. Verification
 ## 2026-12-15 | PAY-06 delivery management
 
 Local PAY-05 batch pushed in 3d43357. Reused private gateway setup, signature checks, transaction permissions and provider reconciliation. Added verified delivery persistence, digest conflict handling, PayPal freshness, bounded retry, dead letters and audited editor replay. Node 22 passed 113 root, 25 storefront and ten payment integrations including synthetic outage and recovery. Gateway tests passed after adding stale PayPal coverage. Build, two-width accessibility and checkout, gateway and CRM browsers passed with reader replay denied. Real sandbox destination registration and delivery remain unverified. Next implement scoped recovery for owned unpaid attempts.
+
+## 2026-12-15 | PAY-07 scoped recovery and PAY-06 migration correction
+
+PAY-06 pushed in b794e82. The connected catalog exposed an inbox name collision with the separate simulator. Added a compatibility migration to sandbox_provider_deliveries and exercised both schemas. Moved retry eligibility to the database clock after a timing-sensitive repeat failed. Recovery now records normalized provider failure states and available card deadlines. Authenticated customers see unpaid reminders and can issue, rotate, redeem or revoke scoped links. Provider retry checks refuse ambiguous outcomes. No automatic reminders or provider changes.
+
+Local Node 22 passed 114 root tests, 25 storefront tests and eleven payment integrations. Production storefront build, accessibility, local HTTP smoke, migration on the existing catalog and connected Medusa owner, foreign account, single redemption and manual selection checks passed. Simulated provider evidence only. Next reuse the same mechanism to issue and monitor links before selecting a gateway.

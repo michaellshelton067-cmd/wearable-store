@@ -77,7 +77,17 @@ END $migration$;
 CREATE INDEX IF NOT EXISTS sandbox_order_rechecks ON sandbox_payments(recheck_at NULLS FIRST,updated_at,id)
  WHERE medusa_order_id IS NOT NULL AND remote_id IS NOT NULL AND refund_hold IS NULL;
 
-CREATE TABLE IF NOT EXISTS sandbox_webhook_inbox (
+-- Keep the separate checkout simulator's event_id inbox intact.
+DO $migration$
+BEGIN
+ IF to_regclass('sandbox_provider_deliveries') IS NULL AND EXISTS (
+   SELECT FROM pg_attribute WHERE attrelid=to_regclass('sandbox_webhook_inbox')
+    AND attname='payment_id' AND NOT attisdropped
+ ) THEN
+  ALTER TABLE sandbox_webhook_inbox RENAME TO sandbox_provider_deliveries;
+ END IF;
+END $migration$;
+CREATE TABLE IF NOT EXISTS sandbox_provider_deliveries (
  id bigserial PRIMARY KEY,
  payment_id uuid NOT NULL REFERENCES sandbox_payments(id),
  delivery text UNIQUE NOT NULL,
@@ -87,4 +97,11 @@ CREATE TABLE IF NOT EXISTS sandbox_webhook_inbox (
  retry_at timestamptz NOT NULL DEFAULT now(),
  updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS webhook_payment_lookup ON sandbox_webhook_inbox(payment_id,id);
+CREATE INDEX IF NOT EXISTS webhook_payment_lookup ON sandbox_provider_deliveries(payment_id,id);
+
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS recovery_status text
+ CHECK(recovery_status IN ('declined','incomplete','processing','awaiting_approval'));
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS authorization_expires_at timestamptz;
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS access_hash text;
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS access_until timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS sandbox_access_digest ON sandbox_payments(access_hash) WHERE access_hash IS NOT NULL;

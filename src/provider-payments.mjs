@@ -67,6 +67,17 @@ export function reconcile(pool,gateway,id,{customerId,capture=false,delivery}={}
    return {state:row.state};
   }
   const remote=await gateway.inspect(row,capture&&row.state==='pending');
+  if(row.medusa_order_id){
+   const recovery=remote.state==='pending'?remote.recovery??'processing':null;
+   if(recovery!==row.recovery_status||remote.expires){
+    await c.query(`UPDATE sandbox_payments SET recovery_status=$2,
+     authorization_expires_at=coalesce(to_timestamp($3),authorization_expires_at) WHERE id=$1`,[id,recovery,remote.expires??null]);
+    if(recovery&&recovery!==row.recovery_status)
+     await c.query('INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,$2)',[id,'recovery.'+recovery]);
+   }
+   if(remote.state!=='pending'&&row.access_hash)
+    await c.query('UPDATE sandbox_payments SET access_hash=null,access_until=null WHERE id=$1',[id]);
+  }
   if(row.capture_id)check(remote.capture===row.capture_id);
   if(remote.capture&&!row.capture_id)await c.query('UPDATE sandbox_payments SET capture_id=$2 WHERE id=$1',[id,remote.capture]);
   if(row.state==='refunding'&&remote.state==='paid')return {state:row.state};
@@ -130,9 +141,9 @@ export async function acceptDelivery(pool,gateway,provider,headers,rawBody,env){
  check(row);
  const key=provider+':'+event.id;
  const hash=createHash('sha256').update(rawBody).digest('hex');
- const {rows:[item]}=await pool.query(`INSERT INTO sandbox_webhook_inbox(payment_id,delivery,body_hash)
+ const {rows:[item]}=await pool.query(`INSERT INTO sandbox_provider_deliveries(payment_id,delivery,body_hash)
   VALUES($1,$2,$3) ON CONFLICT(delivery) DO UPDATE SET delivery=excluded.delivery
-  WHERE sandbox_webhook_inbox.payment_id=excluded.payment_id AND sandbox_webhook_inbox.body_hash=excluded.body_hash
+  WHERE sandbox_provider_deliveries.payment_id=excluded.payment_id AND sandbox_provider_deliveries.body_hash=excluded.body_hash
   RETURNING id`,[row.id,key,hash]);
  check(item);
  return processDelivery(pool,gateway,row.id,item.id);
@@ -142,22 +153,22 @@ export async function acceptDelivery(pool,gateway,provider,headers,rawBody,env){
 // provider's current state and cannot submit captures or initiate refunds.
 export async function processDelivery(pool,gateway,id,sequence,editor=false){
  const claim=await locked(pool,id,async(c,row)=>{
-  const item=(await c.query('SELECT * FROM sandbox_webhook_inbox WHERE payment_id=$1 AND id=$2 FOR UPDATE',[id,sequence])).rows[0];
+  const item=(await c.query('SELECT *,retry_at>clock_timestamp() AS waiting FROM sandbox_provider_deliveries WHERE payment_id=$1 AND id=$2 FOR UPDATE',[id,sequence])).rows[0];
   check(item&&item.delivery.startsWith(row.provider+':'));
   if(item.status==='processed')return null;
-  if(item.status==='processing'&&item.retry_at>Date.now())return {busy:true};
+  if(item.status==='processing'&&item.waiting)return {busy:true};
   if(!editor){
    if(item.status==='dead')return {dead:true};
-   if(item.retry_at>Date.now())return {busy:true};
+   if(item.waiting)return {busy:true};
    if(item.attempts>=3){
-    await c.query("UPDATE sandbox_webhook_inbox SET status='dead',updated_at=now() WHERE id=$1",[sequence]);
+    await c.query("UPDATE sandbox_provider_deliveries SET status='dead',updated_at=now() WHERE id=$1",[sequence]);
     await c.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'webhook.dead')",[id]);
     return {dead:true};
    }
   }else{
    await c.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'webhook.editor_replay_requested')",[id]);
   }
-  await c.query(`UPDATE sandbox_webhook_inbox SET status='processing',attempts=attempts+1,
+  await c.query(`UPDATE sandbox_provider_deliveries SET status='processing',attempts=attempts+1,
    retry_at=now()+interval '2 minutes',updated_at=now() WHERE id=$1`,[sequence]);
   return {delivery:item.delivery,attempt:item.attempts+1};
  });
@@ -172,7 +183,7 @@ export async function processDelivery(pool,gateway,id,sequence,editor=false){
  }
  const status=result?'processed':claim.attempt>=3?'dead':'retry';
  await locked(pool,id,async c=>{
-  const saved=await c.query(`UPDATE sandbox_webhook_inbox SET status=$3,updated_at=now(),
+  const saved=await c.query(`UPDATE sandbox_provider_deliveries SET status=$3,updated_at=now(),
    retry_at=now()+interval '30 seconds' * attempts WHERE id=$1 AND attempts=$2 AND status='processing'`,
    [sequence,claim.attempt,status]);
   if(saved.rowCount&&(editor||!result||claim.attempt>1))

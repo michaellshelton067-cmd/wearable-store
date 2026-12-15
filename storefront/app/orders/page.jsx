@@ -18,7 +18,7 @@ export default async function Orders(){
     <p>Order status {order.status.replaceAll('_',' ')}</p>
     <p>Payment {order.payment.replaceAll('_',' ')}</p>
     <p>Fulfillment {order.fulfillment.replaceAll('_',' ')}</p>
-    {online&&offers?.some(o=>o.number===order.number&&!o.selection)&&<OnlinePayment number={order.number}/>}
+    {online&&offers?.some(o=>o.number===order.number&&!o.selection)&&<OnlinePayment number={order.number} recovery={offers.find(o=>o.number===order.number)?.recovery}/>}
     {offers?.find(item=>item.number===order.number)&&<ManualPayment offer={offers.find(item=>item.number===order.number)}/>}
    </article>)}</>}
   {offers===null&&<p role="status">Manual payment methods unavailable.</p>}

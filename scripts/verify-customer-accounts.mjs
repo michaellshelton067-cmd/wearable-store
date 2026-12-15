@@ -76,6 +76,18 @@ export async function verifyCustomerAccounts({medusaEnv,customerDatabase,manualR
     assert.equal(offer.amount,1000);
     assert.deepEqual(offer.methods,['stripe']);
     assert.ok(!JSON.stringify(offer).includes('sk_test_'));
+    const access=(cookie,action,token)=>fetch(origin+'/api/checkout/recovery?order='+number+'&action='+action,
+     {method:'POST',headers:{cookie,origin,...(token?{'X-Payment-Access':token}:{})}});
+    const issued=await access(owner,'issue');
+    assert.equal(issued.status,200);
+    assert.match(issued.headers.get('cache-control')||'',/no-store/);
+    const {token}=await issued.json();
+    assert.equal((await access(other,'redeem',token)).status,403);
+    const resumed=await access(owner,'redeem',token);
+    assert.equal(resumed.status,200);
+    assert.equal((await resumed.json()).id,offer.id);
+    assert.equal((await access(owner,'redeem',token)).status,403);
+    console.log('Verified single-use owned checkout recovery and cross-customer denial');
     console.log('Owned order checkout quoted the server total and denied a different customer');
    }
    const choose=(cookie,method,source=origin)=>fetch(origin+'/api/checkout/manual?order='+number+'&method='+method+'&revision='+manualRevision,{

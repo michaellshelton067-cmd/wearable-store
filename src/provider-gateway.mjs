@@ -81,7 +81,12 @@ export function sandboxGateway(env,fetchImpl=fetch){
     if(row.medusa_order_id&&intent.status==='canceled')return {state:'canceled'};
     if(row.medusa_order_id&&intent.status==='requires_capture'){
      requireMatch(row.manual_capture&&intent.capture_method==='manual'&&intent.amount_capturable===row.amount&&intent.amount_received===0);
-     return {state:'authorized'};
+     const expires=intent.latest_charge?.payment_method_details?.card?.capture_before;
+     return {state:'authorized',...(Number.isSafeInteger(expires)?{expires}: {})};
+    }
+    if(row.medusa_order_id&&intent.status!=='succeeded'){
+     const recovery=intent.status==='requires_payment_method'?(intent.last_payment_error?'declined':'incomplete'):'processing';
+     return {state:'pending',recovery};
     }
     if(intent.status!=='succeeded')return {state:'pending'};
     const charge=intent.latest_charge;
@@ -101,6 +106,8 @@ export function sandboxGateway(env,fetchImpl=fetch){
     checkOrder(order,row);
    }
    if(row.medusa_order_id&&order.status==='VOIDED')return {state:'canceled'};
+   if(row.medusa_order_id&&order.status!=='COMPLETED')
+    return {state:'pending',recovery:['CREATED','PAYER_ACTION_REQUIRED'].includes(order.status)?'awaiting_approval':'processing'};
    if(order.status!=='COMPLETED')return {state:'pending'};
    const captures=order.purchase_units[0].payments?.captures;
    const item=captures?.[0];

@@ -10,7 +10,7 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | PAY-04 | Full and custom partial sandbox refunds, approval holds, staff limits and reason codes | Line allocations, alternate destinations, credit notes, stock workflow and provider evidence |
 | PAY-05 | Owned USD orders, Stripe card holds, capture and void commands, native Medusa authorization, capture, cancellation, refunds, restart and replay checks | External sandbox lifecycle verification and private callback acceptance. PayPal checkout retains immediate capture |
 | PAY-06 | Stripe raw signature and freshness, PayPal verification API, delivery uniqueness and state lookup | Private endpoint registration and real signed sandbox delivery. Local retry and replay evidence below |
-| PAY-07 | Expiring quotes, pending state | Failure classification, abandoned attempts, unpaid orders, expiring holds, retry links, reminders and cancellation |
+| PAY-07 | Owned unpaid order reminders, verified retry classification, hold deadlines, expiring links and revocation | Provider sandbox failure and expiration evidence |
 | PAY-08 | No payment link service | Bound draft and order links, single-use settlement and status |
 | PAY-09 | No dispute records | Deadlines, evidence, exposure, alerts, submission and outcomes |
 | PAY-10 | Local ledger comparison and single attempt lookup | Provider payout import, fee and net reconciliation, exception queue and exports |
@@ -91,3 +91,11 @@ Apply db/provider-payments.sql before the admin and checkout update. Use the gat
 Verified, matched deliveries retain a body digest and payment reference. No raw payload or signature is retained. A conflicting digest or payment under the same provider event ID is rejected. Retries re-read provider status. A provider outage returns a retryable response with backoff. Three failed delivery attempts isolate the event. A two-minute lease permits recovery of an interrupted worker. Retry depends on provider redelivery or explicit editor replay. There is no hosted worker.
 
 In transaction detail, inspect the delivery status and attempt count. Resolve the connection, refund hold or conflicting provider record first. Editors can replay a verified delivery against its original payment. A replay records the role and outcome and cannot initiate a capture. Check the payment timeline, then run the PAY-05 sync for linked orders. Reader access does not allow replay.
+
+## PAY-07 private retry access
+
+Apply db/provider-payments.sql again when upgrading from b794e82. The migration separates verified provider deliveries from the independent checkout simulator's inbox. It preserves existing provider records and leaves simulator events intact. Delivery leases and backoff use the database clock.
+
+Recovery uses the authenticated orders page in managed order mode. Incomplete or expired unpaid checkouts show an in-account reminder. No external reminders are sent. An expired checkout may still settle. Verify status before treating it as abandoned. The admin timeline shows normalized decline, processing and approval states. Where available it also shows the provider's card capture deadline. A missing deadline requires a provider check.
+
+Create a short-lived link for an existing attempt or revoke it from the order. The same account must sign in and explicitly resume. The ten-minute link rotates on reissue. Only its digest is stored. Redemption gives the same attempt another five minutes. A selected provider must still be enabled and report a retryable state. Processing, authorized, captured, canceled, mismatched, manual or foreign orders cannot start a new payment through recovery. Revocation cancels link access only. Use the PAY-05 void procedure to release an authorized Stripe hold.

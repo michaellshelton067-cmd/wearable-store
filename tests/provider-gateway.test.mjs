@@ -110,3 +110,16 @@ test('a linked PayPal refund snapshot requires distinct completed USD refunds an
  refunds.push(refunds[0]);
  await assert.rejects(gateway.inspect(linked));
 });
+
+test('recovery exposes a bounded classification and provider-supplied capture deadline',async()=>{
+ const linked={...row,remote_id:'pi_hold',medusa_order_id:'order_demo',manual_capture:true};
+ const intent={id:linked.remote_id,amount:1234,currency:'usd',livemode:false,status:'requires_payment_method',
+  last_payment_error:{message:'private provider details'}};
+ const gateway=sandboxGateway(env,async()=>Response.json(intent));
+ assert.deepEqual(await gateway.inspect(linked),{state:'pending',recovery:'declined'});
+ intent.status='processing';
+ assert.deepEqual(await gateway.inspect(linked),{state:'pending',recovery:'processing'});
+ Object.assign(intent,{status:'requires_capture',amount_capturable:1234,amount_received:0,capture_method:'manual',
+  latest_charge:{payment_method_details:{card:{capture_before:1900000000}}}});
+ assert.deepEqual(await gateway.inspect(linked),{state:'authorized',expires:1900000000});
+});
