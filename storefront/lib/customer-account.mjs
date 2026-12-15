@@ -19,7 +19,7 @@ function accountServices(){
  const identityProvider=medusaCustomerIdentity({baseUrl:MEDUSA_CUSTOMER_URL,publishableKey:MEDUSA_PUBLISHABLE_KEY});
  const pool=new pg.Pool({connectionString:CUSTOMER_DATABASE_URL,max:5,connectionTimeoutMillis:5000,statement_timeout:5000});
  pool.on('error',()=>console.error('Customer session database unavailable'));
- services={identityProvider,sessions:customerSessionRepository(pool),rateLimiter:customerLoginLimiter(pool),
+ services={pool,identityProvider,sessions:customerSessionRepository(pool),rateLimiter:customerLoginLimiter(pool),
   allowedOrigin:origin.origin,enabled:true};
  return services;
 }
@@ -62,4 +62,13 @@ export async function accountState(includeOrders=false){
  }catch(error){
   return {state:error.message==='Authentication required'?'guest':'unavailable'};
  }
+}
+
+export function sandboxPool(){return accountServices().pool;}
+export async function paymentCustomer(request){
+ const {sessions,allowedOrigin,rateLimiter}=accountServices();
+ if(request.headers.get('origin')!==allowedOrigin)throw Error('Invalid origin');
+ const {customerId}=await readCustomerSession({token:await cookieToken()},sessions);
+ if(!customerId||!await rateLimiter.allow('payment:'+customerId))throw Error('Unavailable');
+ return {customerId,origin:allowedOrigin};
 }

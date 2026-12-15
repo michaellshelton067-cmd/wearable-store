@@ -1,4 +1,5 @@
 'use client';
+import {SandboxPayment} from './payment.jsx';
 import {useEffect,useState} from 'react';
 import {quote,priceLabel} from '../../lib/catalog.mjs';
 const storageKey='ring-edit-draft-v1';
@@ -74,7 +75,7 @@ export default function CheckoutPreview({sandbox=false}){
     {busy?'Validating...':'Validate draft checkout'}
    </button>
    <p role="status">{notice||(currentQuote?'Draft validated. Commercial pricing and inventory remain unverified.':'')}</p>
-   <button className="button" disabled>Payment unavailable</button>
+   {currentQuote?.payment?<SandboxPayment key={currentQuote.payment.id} payment={currentQuote.payment}/>:<button className="button" disabled>Payment unavailable</button>}
   </section>
  </div>;
 }

@@ -1,3 +1,5 @@
+import {paymentsEnabled,saveQuote} from '../../../../../src/provider-payments.mjs';
+import {sandboxGateway} from '../../../../../src/provider-gateway.mjs';
 import {quote} from '../../../../lib/catalog.mjs';
 import {getPrivateCatalog,applyPrivatePrices} from '../../../../lib/private-catalog.mjs';
 import {sandboxRates} from '../../../../lib/sandbox-rates.mjs';
@@ -34,6 +36,14 @@ export async function POST(request){
   }
   const cart=applyPrivatePrices(reference,await getPrivateCatalog());
   const shipping=rates?await sandboxRates(cart,destination):{shipping_options:[]};
+  if(rates&&paymentsEnabled(process.env)){
+   const {methods}=sandboxGateway(process.env);
+   if(methods.length){
+    const {paymentCustomer,sandboxPool}=await import('../../../../lib/customer-account.mjs');
+    const {customerId}=await paymentCustomer(request);
+    shipping.payment=await saveQuote(sandboxPool(),customerId,shipping,methods);
+   }
+  }
   return reply({...cart,...shipping,pricing_verified:false,payment_available:false,order_confirmed:false});
  }catch{return reply({error:'Checkout quote unavailable'},503);}
 }
