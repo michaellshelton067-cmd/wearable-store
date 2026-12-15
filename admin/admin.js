@@ -15,7 +15,7 @@ $('connect').onclick=async()=>{
   for(const field of document.querySelectorAll('#seo-form input,#seo-form textarea,#seo-form button,#media-view,#media-alt,#media-caption,#media-form button')){
    field.disabled=readOnly;
   }
-  await load();
+  await load();await loadPayments();
   $('workspace').hidden=false;
   $('login').hidden=true;
   $('token').value='';
@@ -117,3 +117,47 @@ $('inventory-refresh').onclick=async()=>{
  }catch(error){status.textContent=error.message;}
  finally{button.disabled=false;}
 };
+
+function paymentConnection(row,enabled){
+ const form=node('form'), name=row.provider==='stripe'?'Stripe':'PayPal';
+ form.append(node('h3',name),node('p',row.account_id
+  ? row.account_id+' / ****'+row.suffix+' / Verified '+new Date(row.checked_at).toLocaleString()
+  : 'Disconnected'));
+ if(readOnly||!enabled)return form;
+ for(const field of row.provider==='paypal'?['clientId','secret']:['secret']){
+  const label=node('label',field==='clientId'?'Sandbox client ID':name+' sandbox secret');
+  const input=node('input');
+  input.type='password';input.autocomplete='off';input.name=field;input.required=true;
+  label.append(input);form.append(label);
+ }
+ for(const action of row.account_id?['rotate','verify','disconnect']:['connect']){
+  const button=node('button',action[0].toUpperCase()+action.slice(1));
+  button.value=action;button.formNoValidate=['verify','disconnect'].includes(action);
+  form.append(button);
+ }
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const action=event.submitter.value;
+  if(action==='disconnect'&&!confirm('Remove the stored '+name+' credentials? This does not revoke them at the provider.'))return;
+  const credentials=event.submitter.formNoValidate?{}:Object.fromEntries(new FormData(form));
+  form.reset();
+  for(const b of form.querySelectorAll('button'))b.disabled=true;
+  $('payment-status').textContent='Updating '+name+'...';
+  try{
+   const result=await api('payments',{method:'POST',body:JSON.stringify({...credentials,provider:row.provider,revision:row.revision,action})});
+   await loadPayments(name+' updated.'+(result.chargesEnabled===undefined?'':' Stripe charges enabled: '+result.chargesEnabled));
+  }catch(error){await loadPayments(error.message);}
+ };
+ return form;
+}
+async function loadPayments(message=''){
+ const status=$('payment-status');
+ $('connections').replaceChildren();$('payment-history').replaceChildren();
+ try{
+  const data=await api('payments');
+  status.textContent=message||(!data.enabled?'Connection changes require PostgreSQL and a configured vault key.':'Sandbox only');
+  $('connections').replaceChildren(...data.providers.map(row=>paymentConnection(row,data.enabled)));
+  $('payment-history').replaceChildren(...data.history.map(h=>node('p',new Date(h.created_at).toLocaleString()+' / '+h.actor+' / '+h.provider+' / '+h.action+' / revision '+h.revision)));
+ }catch{status.textContent='Payment status unavailable.';}
+}
+$('payment-refresh').onclick=()=>loadPayments();

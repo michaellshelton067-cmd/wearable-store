@@ -1,3 +1,4 @@
+import {paymentAdmin} from './payment-admin.mjs';
 import {postgresMedia} from './product-media.mjs';
 import {readFile} from 'node:fs/promises';
 import {catalog} from './commerce.mjs';
@@ -9,7 +10,7 @@ function selectKeys(patch,allowed){
  if(Object.keys(patch).some(k=>k!=='revision'&&!allowed.includes(k)))throw Error('Unknown or immutable field');
  const keys=allowed.filter(k=>Object.hasOwn(patch,k));if(!keys.length)throw Error('No changes supplied');return keys;
 }
-async function transaction(pool,fn){
+export async function transaction(pool,fn){
  const client=await pool.connect();
  try{await client.query('BEGIN');const out=await fn(client);await client.query('COMMIT');return out;}
  catch(e){try{await client.query('ROLLBACK');}catch{ /* preserve original error */ }throw e;}
@@ -64,5 +65,5 @@ export async function openPostgresDrafts(connectionString){
  if(typeof connectionString!=='string'||!/^postgres(?:ql)?:\/\//.test(connectionString))throw Error('A PostgreSQL connection URL is required');
  const {Pool}=await import('pg');const pool=new Pool({connectionString,max:5,connectionTimeoutMillis:5000,statement_timeout:10000,idleTimeoutMillis:30000});
  pool.on('error',()=>console.error('PostgreSQL idle connection error'));
- try{await initializeDraftSchema(pool);return {...postgresDraftStores(pool),ping:()=>pool.query('SELECT 1'),close:()=>pool.end()};}catch(e){await pool.end();throw e;}
+ try{await initializeDraftSchema(pool);return {...postgresDraftStores(pool),payments:paymentAdmin(pool,transaction),ping:()=>pool.query('SELECT 1'),close:()=>pool.end()};}catch(e){await pool.end();throw e;}
 }

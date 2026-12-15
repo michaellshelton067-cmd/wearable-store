@@ -44,6 +44,14 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
  const role=adminRole(req.headers.authorization,runtime);
  if(!role)return json(res,401,{error:'Admin token required'});
  if(!canAccess(role,req.method,path))return json(res,403,{error:'Read-only session'});
+ if(path==='/api/admin/payments'){
+  if(req.method==='GET')return json(res,200,stores.payments?await stores.payments.status():{enabled:false,providers:[],history:[]});
+  if(req.method==='POST'){
+   if(!stores.payments)return json(res,503,{error:'PostgreSQL required'});
+   try{return json(res,200,await stores.payments.change(await body(req)));}
+   catch(e){return e.message==='Revision conflict'?json(res,409,{error:'Refresh before retrying'}):json(res,400,{error:'Sandbox change failed. Check credentials, account identity and vault configuration.'});}
+  }
+ }
  if(req.method==='GET'&&path==='/api/admin/session')return json(res,200,{role});
  if(process.env.CATALOG_WRITES_PAUSED==='true'&&req.method==='PATCH')return json(res,503,{error:'Catalog maintenance: edits paused'});
  if(req.method==='GET'&&path==='/api/admin/workspace'){const workspace=workspaceStatus(await db.list(),await editorial.list());const providers=await providerStatus();workspace.integrations=workspace.integrations.map(i=>providers.find(p=>p.name===i.name)??(i.name==='PostgreSQL'&&usePostgres?{name:i.name,status:'connected_read_only'}:i));return json(res,200,{...workspace,storage_backend:usePostgres?'postgresql':'sqlite'});}

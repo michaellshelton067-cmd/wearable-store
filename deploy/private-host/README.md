@@ -8,3 +8,9 @@ Do not start until the combined CI and Docker builds pass and an operator has va
 The storefront reads fixed brand settings from Payload with the reader key. The default fallback is Ring Edit. Set STOREFRONT_BRAND_PROFILE to ouraDemo only for the private concept. The admin assembles product text and media for storefront reads. Rehearse the brand migration and editorial schema changes on a disposable database copy before any staged cutover.
 
 Customer accounts and sandbox estimates stay disabled in this baseline. See [private account settings](../../docs/customer-accounts.md) and [sandbox estimates](../../docs/sandbox-rates.md) for isolated acceptance setup. Never pass real customer data to test providers.
+
+## Payment connections
+
+Use disposable sandbox accounts through the private tunnel only. Set PAYMENT_VAULT_KEY on the admin service to an independently generated random 32-byte key encoded as 64 hexadecimal characters. Keep it in a private secret manager separately from catalog backups. Restore the same key when rehearsing recovery. Missing or malformed keys disable changes. Replacing the key alone prevents existing records from decrypting.
+
+Editors can connect, verify, rotate and disconnect. Readers see masked state and role-level history. Rotate with a replacement provider credential for the same account or app, verify, then revoke the old credential at the provider. Disconnect deletes the local encrypted credential only. Backups may retain prior ciphertext. Stripe requires a test secret. PayPal OAuth validates sandbox app access only and does not prove merchant identity. No checkout is enabled.

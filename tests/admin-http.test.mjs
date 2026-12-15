@@ -12,6 +12,13 @@ test('local administration enforces authentication, origin, revision and draft-o
  try{
   const {base,token}=await new Promise((resolve,reject)=>{let output='';child.once('error',reject);child.once('exit',code=>reject(Error('Admin exited before ready: '+code)));child.stdout.on('data',data=>{output+=data;const m=output.match(/Private admin: (http:\/\/127\.0\.0\.1:\d+)\nSession token: ([a-f0-9]{64})/);if(m)resolve({base:m[1],token:m[2]});});});
   const get=(path,opts={})=>fetch(base+path,{...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...opts.headers}});
+  assert.equal((await fetch(base+'/api/admin/payments')).status,401);
+  assert.equal((await get('/api/admin/payments',{method:'POST',headers:{Authorization:'Bearer '+reader},body:'{}'})).status,403);
+  assert.equal((await get('/api/admin/payments',{method:'POST',body:'{}'})).status,503);
+  assert.equal((await (await get('/api/admin/payments')).json()).enabled,false);
+  const dashboard=await (await fetch(base+'/')).text();
+  assert.ok(dashboard.includes('https://dashboard.stripe.com/test/dashboard'));
+  assert.ok(dashboard.includes('https://developer.paypal.com/dashboard/applications/sandbox'));
   assert.equal((await fetch(base+'/api/admin/catalog')).status,401);
   assert.equal((await fetch(base+'/api/admin/inventory')).status,401);
   assert.equal((await get('/api/admin/inventory')).status,503);

@@ -34,3 +34,8 @@ Update this file with verified commit IDs, tests, blockers and next actionable t
 
 ## 2026-12-15 | V52 and payment roadmap
 Base 2032f74 synchronized. All four push checks failed, connected log returned 404, cause unconfirmed. Scoped provider build defaults to the build command and adopted Next's generated Payload TypeScript settings. Node 22.23.5 root 98/98, storefront 25/25, storefront and Payload builds passed. Docker absent, image execution pending. Production audits reported zero high/critical, Medusa 61 moderate and Payload 5 moderate. Next verify connected migrations, recovery and admin payments.
+
+## 2026-12-15 | V54 through V57 and PayPal sandbox access
+After 26d0897, added the admin connections panel, verified-before-save provider requests, encrypted PostgreSQL credentials, revision locking and role history. Node 22.23.5 root 100/100, PostgreSQL 2/2, storefront accessibility at both widths and Edge editor/reader checks passed. Provider verification used simulated responses. No external credentials used. PayPal verifies app access only.
+
+Local PostgreSQL 19 and Redis 8.2.10 with process-local aliases passed provider builds, migrations, seeding, inventory reset and connected-stack checks including owned orders, outage recovery, ledger/webhook replay and catalog restore. Quote p95 72 ms for 120 requests at concurrency 12. First run lacked the inventory fixture. Retry exposed a reused limiter identity, now randomized per run. CI uses PostgreSQL 18. Docker and hosted acceptance remain outstanding. Next verify native order workflows, reconciliation and real sandbox accounts.

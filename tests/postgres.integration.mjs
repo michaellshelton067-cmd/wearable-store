@@ -32,3 +32,36 @@ test('PostgreSQL draft storage: seed, validation, concurrent revisions, unique G
  assert.deepEqual((await s.editorial.media.history('gold')).versions.map(v=>v.revision),[1,0]);
  }finally{await s.close();}
 });
+
+test('payment vault persists encrypted revisions, detects tampering and serializes rotation',async()=>{
+ const url=process.env.PG_TEST_URL;
+ assert.equal(new URL(url).pathname,'/wearable_ci');
+ const {Pool}=await import('pg');
+ const {transaction,initializeDraftSchema}=await import('../src/postgres-drafts.mjs');
+ const {paymentAdmin}=await import('../src/payment-admin.mjs');
+ const pool=new Pool({connectionString:url});
+ try{
+  await initializeDraftSchema(pool);
+  const key='ab'.repeat(32), secret='sk_test_'+'z'.repeat(25);
+  const verify=async(provider,value)=>{
+   assert.equal(provider,'stripe');
+   assert.ok(value.secret.startsWith(secret));
+   return {id:'acct_demo'};
+  };
+  const vault=paymentAdmin(pool,transaction,key,verify);
+  const change=(revision,action,extra={})=>vault.change({provider:'stripe',revision,action,...extra});
+  await change(0,'connect',{secret});
+  const stored=(await pool.query('SELECT sealed FROM wearable_draft.payment_credentials')).rows[0];
+  assert.equal(stored.sealed.includes(secret),false);
+  await assert.rejects(paymentAdmin(pool,transaction,'cd'.repeat(32),verify).change({provider:'stripe',action:'verify',revision:1}));
+  await change(1,'verify');
+  const results=await Promise.allSettled(['1','2'].map(end=>change(2,'rotate',{secret:secret+end})));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  const status=await vault.status();
+  assert.equal(status.providers[0].revision,3);
+  assert.equal(JSON.stringify(status).includes(secret),false);
+  await change(3,'disconnect');
+  await assert.rejects(change(0,'connect',{secret}),/Revision conflict/);
+  assert.equal((await vault.status()).history.length,4);
+ }finally{await pool.end();}
+});

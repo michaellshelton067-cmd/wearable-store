@@ -42,3 +42,20 @@ CREATE TABLE IF NOT EXISTS wearable_draft.editorial_audit (
  created_at text NOT NULL,
  PRIMARY KEY(page_id,revision)
 );
+
+CREATE TABLE IF NOT EXISTS wearable_draft.payment_credentials (
+ provider text PRIMARY KEY CHECK(provider IN ('stripe','paypal')),
+ revision integer NOT NULL CHECK(revision > 0),
+ sealed bytea NOT NULL,
+ suffix varchar(4) NOT NULL,
+ account_id text NOT NULL,
+ checked_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS wearable_draft.payment_history (
+ id bigserial PRIMARY KEY,
+ provider text NOT NULL,
+ revision integer NOT NULL,
+ action text NOT NULL CHECK(action IN ('connect','rotate','verify','disconnect')),
+ actor text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now()
+);

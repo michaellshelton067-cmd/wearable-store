@@ -46,7 +46,8 @@ try{
  await sessions.revokeSession(record.tokenHash);
  await assert.rejects(()=>authenticateCustomerSession({token},sessions));
  const limiter=customerLoginLimiter(authPool);
- const attempts=await Promise.all(Array.from({length:8},()=>limiter.allow('ci-auth-fixture@example.invalid')));
+ const loginFixture= randomBytes(16).toString('hex')+'@example.invalid';
+ const attempts=await Promise.all(Array.from({length:8},()=>limiter.allow(loginFixture)));
  assert.equal(attempts.filter(Boolean).length,5);
  }finally{await authPool.end();}
  assert.equal((await fetch(store+'/api/account/login',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503);
