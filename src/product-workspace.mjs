@@ -1,3 +1,4 @@
+import {searchProducts} from './product-search.mjs';
 import {createHash,timingSafeEqual} from 'node:crypto';
 
 export class ProductError extends Error {
@@ -79,6 +80,7 @@ export function productWorkspace(pool,transaction) {
     return visible(next,actor);
   }
   return {
+    list:(actor,params)=>searchProducts(pool,actor,params),
     read:async(id,actor)=>visible(await detail(pool,id,actor),actor),
     save:(id,actor,input)=>transaction(pool,c=>save(c,id,actor,input))
   };

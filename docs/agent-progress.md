@@ -167,3 +167,7 @@ After 53b4717, created disposable wearable_product_ci and wearable_editorial_ci 
 ## 2026-12-15 | PROD-03 scoped proposal access
 
 After 7f7a126. Added product-workspace.sql proposal and history tables alongside identity initialization. See product-identity.md for staff configuration. The API integration test denied invalid staff, wrong object, reader edits and unauthorized costs. Concurrent edits produced one success, one conflict and one attributed change. Root 116, payments 20, storefront build and admin syntax passed. Production audits found five Payload moderates and zero high or critical across four packages. Revert code and retain proposal/history tables for recovery. Grants for future actions still require endpoint tests as implemented. No external acceptance.
+
+## 2026-12-15 | PROD-04 mapped product list
+
+After 6a44465. /admin/products adds server-side scoped search, filters, finish schematics and stable pagination with browser history. Prices are draft or reference USD and stock remains unknown. No new schema. Root 116 and all three product integrations passed with PRODUCT_BROWSER=true, including Edge at 390px, search, back navigation and denial. 500 identical titles across 20 pages returned 500 unique IDs in 290 ms, 360 ms on repeat including assertions. Run node --test --test-concurrency=1 tests/product-*.integration.mjs on mapped copies. Revert this batch for the preceding admin UI. Connected stack retry pending after Medusa readiness timeout. External acceptance open.

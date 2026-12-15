@@ -1,9 +1,25 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Commerce workspace</title><link rel="stylesheet" href="/admin.css"><script type="module" src="/admin.js"></script></head><body><aside><strong>Commerce workspace</strong><small>LOCAL DEVELOPMENT</small><nav><a id="customer-link" href="/admin/customers" hidden>Customers</a><a href="#workspace-health">Workspace health</a><a href="#media">Product media</a><a href="#editorial">SEO editorial</a><a href="#seo-readiness">SEO &amp; merchant readiness</a><a href="#payments">Payments</a><a href="#orders">Orders & fulfillment</a><a href="#inventory">Stock reconciliation</a><a href="#catalog">Catalog & inventory</a><a href="#editor">Variant editor</a><a href="#margin">Contribution margin</a><a href="#audit">Change history</a></nav></aside><main><header><div><small>OPERATIONS / CATALOG</small><h1>Catalog control center</h1><p>Manage draft product records. No live checkout or publishing.</p></div><span class="pill">Private workspace</span></header><section id="login"><h2>Connect local session</h2><label>Session token <input id="token" type="password" autocomplete="off"></label><button id="connect">Connect</button><p id="connection" role="status"></p></section><div id="workspace" hidden><p id="session-role" role="status"></p><div class="controls" id="workspace-tools">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Commerce workspace</title><link rel="stylesheet" href="/admin.css"><script type="module" src="/admin.js"></script></head><body><aside><strong>Commerce workspace</strong><small>LOCAL DEVELOPMENT</small><nav><a href="/admin/products" id="products-link">Products</a><a id="customer-link" href="/admin/customers" hidden>Customers</a><a href="#workspace-health">Workspace health</a><a href="#media">Product media</a><a href="#editorial">SEO editorial</a><a href="#seo-readiness">SEO &amp; merchant readiness</a><a href="#payments">Payments</a><a href="#orders">Orders & fulfillment</a><a href="#inventory">Stock reconciliation</a><a href="#catalog">Catalog & inventory</a><a href="#editor">Variant editor</a><a href="#margin">Contribution margin</a><a href="#audit">Change history</a></nav></aside><main><header><div><small>OPERATIONS / CATALOG</small><h1>Catalog control center</h1><p>Manage draft product records. No live checkout or publishing.</p></div><span class="pill">Private workspace</span></header><section id="login"><h2>Connect local session</h2><label>Session token <input id="token" type="password" autocomplete="off"></label><button id="connect">Connect</button><p id="connection" role="status"></p></section><div id="workspace" hidden><p id="session-role" role="status"></p><div class="controls" id="workspace-tools">
  <label>Find a section or SKU (Ctrl / Cmd + K)<input id="quick-find" type="search" autocomplete="off"></label>
  <label>Product staff credential (optional)<input id="product-staff" type="password" autocomplete="off"></label>
  <button id="disconnect" type="button">Disconnect session</button>
 </div>
 <div id="quick-results"></div>
+<section id="products" hidden>
+ <h2 tabindex="-1">Products</h2>
+ <form id="product-query" class="controls">
+  <label>Title, ID, SKU, barcode or vendor<input name="q" type="search" maxlength="160"></label>
+  <label>Status<select name="status"><option value="">All</option><option>draft</option><option>archived</option></select></label>
+  <label>Category<input name="category"></label>
+  <label>Stock confidence<select name="stock"><option value="">All</option><option>unknown</option><option>verified</option></select></label>
+  <label>Missing<select name="missing"><option value="">Any</option><option value="metadata">SEO fields</option><option>identifier</option></select></label>
+  <label>Min cents<input type="number" min="0" name="min"></label>
+  <label>Max cents<input type="number" min="0" name="max"></label>
+  <button>Search products</button>
+ </form>
+ <p role="status" id="product-summary"></p>
+ <div class="payment-scroll"><table><thead><tr><th>Product</th><th>Status</th><th>Variants</th><th>Draft or reference USD</th><th>Stock</th><th>SEO issues</th></tr></thead><tbody id="product-rows"></tbody></table></div>
+ <button id="product-previous">Previous</button> <button id="product-next">Next</button>
+</section>
 <section id="customers" hidden>
  <div class="controls"><h2>Customers</h2><button id="customer-add">Add customer</button></div>
  <p>Private manual profiles. Saving a profile creates no login and grants no marketing consent.</p>

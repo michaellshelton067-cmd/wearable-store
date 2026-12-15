@@ -1,0 +1,42 @@
+import {findProduct} from './catalog-intelligence.mjs';
+// Only proposal and legacy reference data. Stock requires a separate native read.
+export async function searchProducts(pool,actor,params) {
+  const get=key=>(params.get(key)||'').trim().slice(0,160);
+  const page=Math.min(10000,Math.max(1,parseInt(get('page'),10)||1));
+  const limit=25;
+  const {rows}=await pool.query(`
+    WITH summary AS (
+      SELECT p.product_id id,p.legacy_key,coalesce(d.status,'draft') status,
+        coalesce(d.revision,0) revision,coalesce(d.fields->>'name',min(v.finish),p.legacy_key) name,
+        d.fields->>'vendor' vendor,d.fields->>'category' category,
+        count(i.variant_id)::int variants,
+        min(coalesce(v.retail_price_cents,v.reference_price_cents)) low,
+        max(coalesce(v.retail_price_cents,v.reference_price_cents)) high,
+        bool_or(v.gtin IS NULL) missing_identifier,
+        bool_or(strpos(lower(i.sku),lower($2))>0 OR strpos(v.gtin,$2)>0) variant_hit,
+        array_remove(ARRAY[
+          CASE WHEN coalesce(d.fields->>'topic','')='' THEN 'Missing topic' END,
+          CASE WHEN coalesce(d.fields->>'description','')='' THEN 'Missing description' END,
+          CASE WHEN coalesce(d.fields->>'intent','')='' THEN 'Missing intent' END
+        ],NULL) issues,
+        'unknown' stock
+      FROM wearable_draft.product_identity p
+      LEFT JOIN wearable_draft.product_proposal d ON d.id=p.product_id
+      LEFT JOIN wearable_draft.variant_identity i ON i.product_id=p.product_id
+      LEFT JOIN wearable_draft.variants v ON v.sku=i.sku
+      WHERE ($1::text[] IS NULL OR p.product_id=ANY($1))
+      GROUP BY p.product_id,d.id
+    )
+    SELECT *,count(*) OVER()::int total FROM summary
+    WHERE ($2='' OR variant_hit OR strpos(lower(concat_ws(' ',name,id,vendor)),lower($2))>0)
+      AND ($3='' OR status=$3) AND ($4='' OR category=$4)
+      AND ($5='' OR stock=$5) AND ($6='' OR ($6='identifier' AND missing_identifier)
+        OR ($6='metadata' AND cardinality(issues)>0))
+      AND ($7::integer IS NULL OR high >= $7)
+      AND ($8::integer IS NULL OR low <= $8)
+    ORDER BY lower(name),id LIMIT $9 OFFSET $10`,
+    [actor.scope,get('q'),get('status'),get('category'),get('stock'),get('missing'),
+      get('min')||null,get('max')||null,limit,(page-1)*limit]);
+  for(const row of rows) row.swatch=findProduct(row.legacy_key)?.color??null;
+  return {page,limit,total:rows[0]?.total??0,rows};
+}

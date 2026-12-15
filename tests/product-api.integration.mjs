@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import pg from 'pg';
 
-test('private products require scoped staff, hide costs and serialize revisions', {timeout:30000}, async()=>{
+test('private products require scoped staff, hide costs and serialize revisions', {timeout:60000}, async()=>{
   assert.equal(process.env.STACK_CI_TEST,'true');
   const database='wearable_product_ci';
   const pool=new pg.Pool({database,host:'127.0.0.1',user:'ci'});
@@ -38,6 +38,11 @@ test('private products require scoped staff, hide costs and serialize revisions'
     assert.equal((await call(0,'/products/'+other)).status,403);
     const catalog=await (await call(0,'/catalog',null,reader)).json();
     assert.ok(catalog.rows.every(r=>!Object.hasOwn(r,'supplier_cost_cents')));
+    const result=await (await call(0,'/products?q=OR5')).json();
+    assert.equal(result.total,1);
+    assert.equal(result.rows[0].stock,'unknown');
+    assert.equal(result.rows[0].id,id);
+    assert.equal((await (await call(0,'/products?stock=verified')).json()).total,0);
     const {revision}=await (await call(0)).json();
     const change=patch=>({revision,patch,reason:'local acceptance',operation:randomUUID()});
     const cost=change({cost:revision+1});
@@ -53,6 +58,28 @@ test('private products require scoped staff, hide costs and serialize revisions'
     const {rows}=await pool.query('SELECT * FROM wearable_draft.product_history WHERE operation=ANY($1::uuid[])',
       [edits.map(e=>e.operation)]);
     assert.equal(rows.length,1);
+    if(process.env.PRODUCT_BROWSER==='true'){
+      const {chromium}=await import('../storefront/node_modules/playwright-core/index.mjs');
+      const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome'});
+      try{
+        const tab=await browser.newPage({viewport:{width:390,height:844}});
+        tab.setDefaultTimeout(8000);
+        await tab.goto(base+'/admin/products');
+        await tab.fill('#token',editor);
+        await tab.click('#connect');
+        await tab.fill('#product-staff',tokens[0]);
+        await tab.fill('#product-query [name=q]','OR5');
+        await tab.click('#product-query button');
+        await tab.waitForSelector('#product-rows tr');
+        assert.match(await tab.textContent('#product-rows'),/unknown/);
+        await tab.fill('#product-query [name=q]','absent');
+        await tab.click('#product-query button');
+        await tab.getByText('0 matches',{exact:false}).waitFor();
+        await tab.goBack();
+        await tab.waitForSelector('#product-rows tr');
+        assert.equal(await tab.inputValue('#product-query [name=q]'),'OR5');
+      }finally{await browser.close();}
+    }
     assert.equal(rows[0].actor,staff[winner].id);
     assert.deepEqual(rows[0].changed,['description']);
     assert.equal(rows[0].before_state.revision,revision+1);
