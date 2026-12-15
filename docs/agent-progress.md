@@ -13,8 +13,20 @@ V46 pricing now reads the validated private variant projection on product pages.
 
 [Draft PR 32](https://github.com/michaellshelton067-cmd/wearable-store/pull/32) remains unmerged. All four workflows failed on be1ed47. GitHub check annotation 152460887431 explicitly reports that the core job could not start due to account payments or spending limit. Account owner action is needed for hosted CI. Recheck all four on the same revision once available.
 
+## 2026-12-15 - 253c181
+V46 added per-finish views of the existing schematic, accessible descriptions and optional captions. No approved photos were present. The authenticated editor restores a selected version by appending a new revision. PostgreSQL and SQLite reject stale revisions. Catalog copy preserves the history.
+
+Root 84/84, storefront 22/22, storefront build, PostgreSQL integration and disposable copy passed. Headless Edge verified an authenticated edit against local PostgreSQL, the built 375px storefront image label and caption via a loopback proxy, and restoration as a new revision. Hosted runs on c034dc3 all failed.
+
+## 2026-12-15 - 6ef944f, 16a571a and dc05f3e
+Private admin can compare 48 draft stock counts to authenticated Medusa levels, including reservations and availability. The comparison is read-only. The native cart test now always restores its disposable published fixture. ADMIN_READER_TOKEN is optional and grants operational visibility without editing rights.
+
+Local checks used Node 22.23.5, disposable PostgreSQL 19.0, Redis 8.2.10 and process-local aliases for private hostnames. All three application builds, both provider migrations, repeated Medusa seed and inventory adjustment/reset passed. The connected runner passed with the reconciliation changes before the admin role change. This included admin edits, rendered content, a 120-request quote run at concurrency 12 (p95 91 ms), outage recovery, sandbox ledger and webhook checks, and catalog backup/restore. Native pricing/cart, reservation/cancellation, split fulfillment, tracking and delivery tests passed. After the role change, root passed 87/87. Storefront passed 22/22. Edge verified disabled reader controls, unavailable inventory messaging, editor writes, mobile rendering and media restoration.
+
+GitHub Actions billing remains an external acceptance dependency. The local PostgreSQL version differs from CI 18. Medusa reported a local event bus and in-memory locking during disposable checks. No production readiness is implied.
+
 ## Next task
-V46 ? integrate approved product media with revision-checked catalog edits and audit history. Recheck CI and keep the review PR unmerged.
+Continue V48 audit coverage and V49 customer registration, authenticated login/logout and owned order access. Re-run the full suite on a clean disposable stack before acceptance. Keep PR 32 unmerged.
 ## Remaining
 V46–V54 as specified in AGENTS.md. Real external sandbox credentials and production approval remain separate gates.
 ## Handoff
