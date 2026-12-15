@@ -96,5 +96,17 @@ export function setupOperations({node,$,token}){
  });
  button(actions,'Health',()=>run({action:'health'}));
  for(const name of ['stripe','paypal'])button(actions,'Check '+name,()=>run({action:'probe',provider:name}));
+ const inbox=({rows})=>{
+  if(!rows.length)output.append(node('p','No pending payment notices.'));
+  for(const n of rows){
+   const entry=node('article');
+   entry.append(node('p',n.message+' / '+(n.order_number?'Order #'+n.order_number:n.payment)));
+   const link=node('a','Open payment');link.href='/admin/payments/transactions/'+n.payment;
+   entry.append(link);
+   button(entry,'Acknowledge',()=>run({action:'acknowledge',notice:n.notice},inbox));
+   output.append(entry);
+  }
+ };
+ button(actions,'Payment notices',()=>run({action:'notices'},inbox));
  panel.append(controls,actions,finance,notice,output);
 }

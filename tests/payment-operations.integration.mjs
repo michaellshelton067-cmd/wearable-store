@@ -123,3 +123,13 @@ test('health reports measured queues, unknown samples and bounded provider failu
  assert.equal(rows.find(r=>r.check==='stripe / latest probe').value,'unavailable');
  assert.ok(!JSON.stringify(rows).includes('private fixture'));
 });
+
+test('transactional notices are acknowledged once per staff member',async t=>{
+ const {pool,id,run}=await fixture(t,['notices'],{});
+ await pool.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'webhook.dead')",[id]);
+ const item=(await run('notices')).rows.find(r=>r.payment===id);
+ assert.match(item.message,/isolated/);
+ await Promise.all([1,2].map(()=>run('acknowledge',{notice:item.notice})));
+ assert.ok(!(await run('notices')).rows.some(r=>r.notice===item.notice));
+ assert.equal((await pool.query("SELECT FROM wearable_draft.payment_staff_events WHERE target=$1 AND result='acknowledged'",[item.notice])).rowCount,1);
+});

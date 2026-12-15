@@ -133,3 +133,7 @@ PAY-09 pushed as c330698. Used the existing gateway transport and ledger to matc
 ## 2026-12-15 | PAY-11 essential health
 
 PAY-10 pushed as b6c4985. Added essential operator checks with bounded status and measured latency. Three PostgreSQL operations tests passed. No real provider probe was run.
+
+## 2026-12-15 | PAY-12 transactional notices
+
+PAY-11 pushed as 3675e08. Four operations integrations passed including concurrent acknowledgement. No external messaging.

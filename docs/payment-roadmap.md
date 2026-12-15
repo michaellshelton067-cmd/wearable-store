@@ -15,7 +15,7 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | PAY-09 | Case verification, deadlines, restricted Stripe receipt submission and outcomes | Real provider verification and PayPal evidence handoff |
 | PAY-10 | Stripe automatic payout reader, PayPal statement import, signed entries, exception queue and ledger export | Actual sandbox payout comparison and unmatched statement investigation |
 | PAY-11 | On-demand credential probes, current revision latency, delivery and operational queues | Live sandbox observation with private credentials |
-| PAY-12 | Existing account reminders and payment timeline | Fixed transactional notices and acknowledgement using existing infrastructure. No campaigns, SMS or template editor |
+| PAY-12 | Fixed private notices and per-staff acknowledgement | In-app only. No campaigns, SMS or template editor |
 | PAY-13 | Bearer roles, origin checks, encryption, masking, hosted fields | Staff identity, permissions per action, step-up, IP restrictions, append-only attribution and retention |
 | PAY-14 | Local ledger net amount | Lightweight queries over recorded payments, separate currencies and explicit denominators. No analytics engine |
 | PAY-15 | Local browser fixtures, PostgreSQL concurrency, native commerce and recovery tests | Real provider sandbox lifecycles, integrated order evidence, full failure matrix and hosted clearance |
@@ -119,3 +119,7 @@ Use Read payout for a paid automatic Stripe test payout. Only complete paginated
 ## PAY-11 essential health
 
 Health reads outstanding synchronization, refund, settlement and delivery work. Check stripe or Check paypal makes a sandbox identity request with the existing encrypted runtime configuration. The 24-hour percentage is successful checks divided by recorded probes of the current credential revision. Missing samples stay unknown. A previous webhook is historical evidence only.
+
+## PAY-12 transactional notices
+
+Open Payment notices to review the latest 100 unacknowledged events and deadlines. Acknowledgement is personal and leaves payment state unchanged. Customer reminders stay on owned orders.

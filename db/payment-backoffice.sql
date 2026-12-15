@@ -36,3 +36,8 @@ CREATE TABLE IF NOT EXISTS wearable_draft.payment_checks (
  outcome text NOT NULL, latency_ms integer NOT NULL, checked_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS payment_check_lookup ON wearable_draft.payment_checks(provider,revision,checked_at DESC);
+
+CREATE TABLE IF NOT EXISTS wearable_draft.payment_acknowledgements (
+ actor text NOT NULL, notice text NOT NULL, acknowledged_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(actor,notice)
+);
