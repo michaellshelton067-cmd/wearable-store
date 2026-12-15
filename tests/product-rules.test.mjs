@@ -13,3 +13,14 @@ test('missing fallback metadata and unsafe values block review from the first dr
     {description:'<script>'},{weight:1.5},{intent:'unknown'},{slug:'../admin'}])
     assert.ok(inspect({...base,...patch}).issues.some(i=>i.severity==='blocker'));
 });
+
+test('variant validation catches equivalent GTIN, casing, shape and combinations',()=>{
+  const a={options:{Color:'Red'},sku:'A',gtin:'4006381333931'};
+  const b={options:{Color:'Blue'},sku:'B'};
+  function bad(second){
+    return inspect({variants:[a,second]}).issues.find(i=>i.field==='variants');
+  }
+  assert.equal(bad(b),undefined);
+  for(const patch of [{sku:'a'},{gtin:'04006381333931'},{options:{Color:'red'}},{options:{Size:'Large'}},{retired:'no'}])
+    assert.ok(bad({...b,...patch}));
+});

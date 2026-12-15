@@ -47,6 +47,12 @@ export function productWorkspace(pool,transaction) {
       LEFT JOIN wearable_draft.product_proposal d ON d.id=p.product_id
       WHERE p.product_id=$1 ${lock?'FOR UPDATE OF p':''}`,[id]);
     check(row,404,'Product unavailable');
+    if(!row.fields.variants){
+      const {rows}=await c.query(`SELECT i.variant_id id,i.sku,jsonb_build_object('Size',v.size::text) options,v.gtin
+        FROM wearable_draft.variant_identity i JOIN wearable_draft.variants v USING(sku)
+        WHERE product_id=$1 ORDER BY v.size`,[id]);
+      if(rows.length)row.fields.variants=rows.map(v=>{if(!v.gtin)delete v.gtin;return v;});
+    }
     return row;
   }
   function visible(row,actor) {
@@ -66,6 +72,29 @@ export function productWorkspace(pool,transaction) {
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
     const row=await detail(c,id,actor,true);
     check(row.revision===revision && row.status==='draft',409,'Revision conflict. Reload the product.');
+    if(patch?.variants){
+      await c.query('SELECT pg_advisory_xact_lock(784211003)');
+      const {rows}=await c.query('SELECT variant_id FROM wearable_draft.variant_identity WHERE product_id=$1',[id]);
+      check(rows.length===patch.variants.length&&rows.every(r=>patch.variants.some(v=>v.id===r.variant_id)),
+        422,'Keep every native variant ID. Retire unwanted variants explicitly.');
+      for(const v of patch.variants){
+        const old=row.fields.variants?.find(r=>r.id===v.id);
+        if(v.media!==old?.media)check(actor.can('media'));
+        const sku=v.sku.toUpperCase(),gtin=v.gtin?.padStart(14,'0')??null;
+        const conflict=await c.query(`SELECT 1 FROM wearable_draft.variant_identity i
+          LEFT JOIN wearable_draft.variants d USING(sku)
+          WHERE i.variant_id<>$1 AND (upper(i.sku)=$2 OR lpad(d.gtin,14,'0')=$3)`,[v.id,sku,gtin]);
+        check(!conflict.rowCount,409,'Identifier already assigned');
+        try{
+          await c.query(`INSERT INTO wearable_draft.variant_proposal_key(variant_id,proposed_sku,gtin)
+            VALUES ($1,$2,$3) ON CONFLICT (variant_id) DO UPDATE SET proposed_sku=excluded.proposed_sku,
+            gtin=excluded.gtin`,[v.id,sku,gtin]);
+        }catch(error){
+          if(error.code==='23505')throw new ProductError(409,'Identifier already reserved');
+          throw error;
+        }
+      }
+    }
     const changed=archive?['status']:Object.keys(patch).filter(k=>row.fields[k]!==patch[k]);
     check(changed.length,422,'No changes');
     const next={...row,status:archive?'archived':'draft',revision:revision+1,fields:{...row.fields,...patch}};
@@ -88,10 +117,12 @@ export function productWorkspace(pool,transaction) {
       const original=await detail(pool,input.source,actor);
       check(input.sourceRevision===original.revision,409,'Source revision changed');
       const copy=Object.fromEntries(Object.entries(original.fields).filter(([key])=>
-        actor.can(fields.get(key))&&!['cost','slug','alt'].includes(key)));
+        actor.can(fields.get(key))&&!['cost','slug','alt','variants'].includes(key)));
       input={...input,patch:{...copy,...input.patch}};
       validate(actor,input);
     }
+    check(!input.patch.variants?.some(v=>v.id||v.retired),422,'New variants cannot have an existing ID or be retired');
+    if(input.patch.variants?.some(v=>v.media))check(actor.can('media'));
     await pool.query(`INSERT INTO wearable_draft.product_creation(operation,actor,request)
       VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,[operation,actor.id,input]);
     return transaction(pool,async c=>{
@@ -99,11 +130,23 @@ export function productWorkspace(pool,transaction) {
         WHERE operation=$1 AND actor=$2 AND request=$3 FOR UPDATE`,[operation,actor.id,input]);
       check(job,409,'Operation conflict');
       if(job.product_id)return visible(await detail(c,job.product_id,actor),actor);
-      let id;
-      try{id=await nativeDraft(operation,input.patch.name);}
+      if(input.patch.variants){
+        await c.query('SELECT pg_advisory_xact_lock(784211003)');
+        for(const variant of input.patch.variants){
+          const conflict=await c.query(`SELECT 1 FROM wearable_draft.variant_identity WHERE upper(sku)=$1
+            UNION ALL SELECT 1 FROM wearable_draft.variant_proposal_key WHERE proposed_sku=$1 OR gtin=$2
+            UNION ALL SELECT 1 FROM wearable_draft.variants WHERE upper(sku)=$1 OR lpad(gtin,14,'0')=$2`,
+            [variant.sku.toUpperCase(),variant.gtin?.padStart(14,'0')??null]);
+          check(!conflict.rowCount,409,'Identifier already reserved');
+        }
+      }
+      let native;
+      try{native=await nativeDraft(operation,input.patch.name,input.patch.variants);}
       catch{throw new ProductError(503,'Medusa draft unconfirmed. Retry the same operation.');}
+      const {id,mapped}=native;
       await c.query('INSERT INTO wearable_draft.product_identity(product_id,legacy_key) VALUES ($1,$2)',[id,'private-draft-'+operation]);
-      const result=await save(c,id,actor,input);
+      for(const v of mapped)await c.query('INSERT INTO wearable_draft.variant_identity(variant_id,product_id,sku) VALUES ($1,$2,$3)',[v.id,id,v.sku]);
+      const result=await save(c,id,actor,mapped.length?{...input,patch:{...input.patch,variants:mapped}}:input);
       await c.query('UPDATE wearable_draft.product_creation SET product_id=$1 WHERE operation=$2',[id,operation]);
       return result;
     });

@@ -32,7 +32,8 @@ test('private copy dry run, repeat, conflict and restore',async()=>{
     const after = await snapshot();
     assert.deepEqual(after.slice(0,2),before.slice(0,2));
     assert.ok(Number(after[2].count)>=6);
-    assert.deepEqual(after.slice(3).map(r=>Number(r.count)),[48,6]);
+    assert.ok(Number(after[3].count)>=48);
+    assert.equal(Number(after[4].count),6);
     assert.deepEqual(Object.values(await backfill(client,report)),[0,0,0]);
     assert.deepEqual(await snapshot(),after);
     report.rows[0].variantId+='-conflict';

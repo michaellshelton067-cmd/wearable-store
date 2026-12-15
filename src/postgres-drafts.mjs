@@ -44,6 +44,13 @@ export function postgresDraftStores(pool){
   const keys=selectKeys(patch,variantKeys);
   for(const k of keys){const v=patch[k];if(v===null)continue;if(k==='gtin'){if(!validGtin(v))throw Error('Invalid GTIN checksum or length');}else if(k==='source_note'){if(typeof v!=='string'||v.length>500||!v.trim())throw Error('Source note must be 1–500 characters');}else if(!Number.isSafeInteger(v)||v<0||v>1000000000||(k==='retail_price_cents'&&v===0))throw Error('Invalid nonnegative integer quantity or cents');}
   try{return await transaction(pool,async c=>{
+   if(patch.gtin){
+    await c.query('SELECT pg_advisory_xact_lock(784211003)');
+    const duplicate=await c.query(`SELECT 1 FROM wearable_draft.variant_proposal_key k
+      JOIN wearable_draft.variant_identity i USING(variant_id) WHERE i.sku<>$1 AND k.gtin=$2
+      UNION ALL SELECT 1 FROM wearable_draft.variants WHERE sku<>$1 AND lpad(gtin,14,'0')=$2`,[sku,patch.gtin.padStart(14,'0')]);
+    if(duplicate.rowCount)throw Error('GTIN already assigned to another variant');
+   }
    const old=(await c.query('SELECT * FROM wearable_draft.variants WHERE sku=$1 FOR UPDATE',[sku])).rows[0];if(!old)throw Error('Unknown SKU');if(old.revision!==patch.revision)throw Error('Revision conflict; reload the record');
    const next={...old,...patch};if(variantKeys.some(k=>k!=='source_note'&&next[k]!==null)&&!next.source_note?.trim())throw Error('Record the source of supplied data');
    const now=new Date().toISOString(),values=keys.map(k=>patch[k]);

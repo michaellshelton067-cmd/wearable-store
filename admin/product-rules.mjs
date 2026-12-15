@@ -1,3 +1,4 @@
+import {matrixError} from './variant-rules.mjs';
 export const groups={
   General:{name:'Name / H1',slug:'Handle',brand:'Brand',vendor:'Vendor',category:'Category',collections:'Collections',tags:'Tags',type:'Physical product type'},
   Content:{summary:'Short description',intro:'Introduction',features:'Features',description:'Description',specs:'Specifications',box:'Box contents',compatibility:'Compatibility',sizing:'Sizing',delivery:'Delivery',returns:'Warranty and returns',faq:'FAQ',comparison:'Comparison'},
@@ -8,7 +9,7 @@ export const groups={
 export const permissions={
   ...Object.fromEntries(Object.entries(groups).flatMap(([group,items])=>Object.keys(items).map(key=>[key,
     ({General:'commerce',Content:'content',Shipping:'commerce',Attributes:'commerce',SEO:'seo'})[group]]))),
-  category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
+  variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
 };
 export function inspect(fields){
   const issues=[];
@@ -16,6 +17,11 @@ export function inspect(fields){
     issues.push({version:1,field,reason,remedy,severity,owner:permissions[field],evidence:String(fields[field]??'').length});
   }
   for(const [key,value] of Object.entries(fields)){
+    if(key==='variants'){
+      const error=matrixError(value);
+      if(error)issue(key,error,'Correct the variant matrix','blocker');
+      continue;
+    }
     const number=['width','height','length','weight','cost'].includes(key);
     const limit=Object.hasOwn(groups.Content,key)||key==='attributes'?4000:key==='meta'?320:160;
     if(!Object.hasOwn(permissions,key) || (number ? !Number.isSafeInteger(value)||value<(key==='cost'?0:1) :

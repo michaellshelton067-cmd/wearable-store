@@ -24,3 +24,8 @@ CREATE TABLE IF NOT EXISTS wearable_draft.product_creation (
   product_id text REFERENCES wearable_draft.product_identity,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS wearable_draft.variant_proposal_key (
+  variant_id text PRIMARY KEY REFERENCES wearable_draft.variant_identity,
+  proposed_sku text UNIQUE NOT NULL,
+  gtin text UNIQUE
+);

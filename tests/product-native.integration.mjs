@@ -33,16 +33,26 @@ test('Medusa native drafts are private and retry safe',{timeout:300000},async()=
     const actor={id:'test',can:()=>true,scope:null};
     const input={operation:randomUUID(),reason:'Integration test',revision:0,patch:{
       name:'Loose tea',slug:'loose-tea',topic:'tea',intent:'transactional',cost:123,
-      description:'Loose leaf tea',attributes:'Organic|boolean|false'}};
+      description:'Loose leaf tea',variants:['100g','250g'].map(size=>({sku:'TEA-'+randomUUID(),options:{Size:size}})),attributes:'Organic|boolean|false'}};
     const [one,retry]=await Promise.all([stores.products.create(actor,input),stores.products.create(actor,input)]);
     assert.equal(one.id,retry.id);
-    const copy=await stores.products.create(actor,{source:one.id,sourceRevision:1,patch:{name:'More tea'},
+    assert.equal(one.fields.variants.length,2);
+    const [first,second]=one.fields.variants;
+    assert.ok(first.id.startsWith('variant_'));
+    const edit=variants=>stores.products.save(one.id,actor,{revision:1,patch:{variants},operation:randomUUID(),reason:'size change'});
+    await assert.rejects(edit([first]),/Retire/);
+    await assert.rejects(edit([first,{...second,options:first.options}]),/Invalid/);
+    await assert.rejects(edit([first,{...second,gtin:'4006381333932'}]),/Invalid/);
+    const updated=await edit([{...first,options:{Size:'125g'}},{...second,retired:true}]);
+    assert.equal(updated.fields.variants[0].id,first.id);
+    assert.equal(updated.fields.variants[1].retired,true);
+    const copy=await stores.products.create(actor,{source:one.id,sourceRevision:2,patch:{name:'More tea'},
       reason:'Duplicate',operation:randomUUID(),revision:0});
     assert.notEqual(one.id,copy.id);
     assert.equal(copy.fields.cost,undefined);
     assert.equal(copy.fields.slug,undefined);
     assert.equal(copy.fields.description,input.patch.description);
-    const archived=await stores.products.save(one.id,actor,{revision:1,action:'archive',operation:randomUUID(),reason:'Retire'});
+    const archived=await stores.products.save(one.id,actor,{revision:2,action:'archive',operation:randomUUID(),reason:'Retire'});
     assert.equal(archived.status,'archived');
     const {rows}=await client.query(`SELECT p.id,p.status FROM product p
       LEFT JOIN product_sales_channel s ON s.product_id=p.id

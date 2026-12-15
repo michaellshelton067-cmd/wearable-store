@@ -1,4 +1,4 @@
-export async function nativeDraft(operation,title) {
+export async function nativeDraft(operation,title,matrix=[]) {
   const url=new URL(process.env.MEDUSA_INTERNAL_URL);
   const token=process.env.MEDUSA_PRODUCT_DRAFT_TOKEN;
   const local=process.env.STACK_CI_TEST==='true' && url.hostname==='127.0.0.1';
@@ -9,10 +9,16 @@ export async function nativeDraft(operation,title) {
   const response=await fetch(new URL('/internal/product-drafts',url),{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
     headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-    body:JSON.stringify({operation,title})
+    body:JSON.stringify({operation,title,variants:matrix.map(({sku,options})=>({sku,options}))})
   });
   if(!response.ok)throw Error('Draft not confirmed');
-  const {id}=await response.json();
+  const {id,variants}=await response.json();
   if(typeof id!=='string'||!/^prod_[a-zA-Z0-9]+$/.test(id))throw Error('Invalid product identity');
-  return id;
+  if(!Array.isArray(variants)||variants.length!==matrix.length)throw Error('Variant mismatch');
+  const mapped=matrix.map(row=>{
+    const matches=variants.filter(v=>v.sku===row.sku);
+    if(matches.length!==1||!/^variant_[a-zA-Z0-9]+$/.test(matches[0].id))throw Error('Invalid variant identity');
+    return {...row,id:matches[0].id};
+  });
+  return {id,mapped};
 }
