@@ -27,15 +27,18 @@ export default async function ({container}:ExecArgs) {
  await linkProductsToSalesChannelWorkflow(container).run({input:{id:channel,add:[v.product_id]}})
  // The temporary fixture is published only inside the disposable database.
  await updateProductsWorkflow(container).run({input:{selector:{id:v.product_id},update:{status:'published'}}})
- await updateInventoryLevelsWorkflow(container).run({input:{updates:[{id:levels[0].id,inventory_item_id:items[0].id,location_id:location,stocked_quantity:3}]}})
- const {result:cart}=await createCartWorkflow(container).run({input:{region_id:region,sales_channel_id:channel}})
- await addToCartWorkflow(container).run({input:{cart_id:cart.id,items:[{variant_id:v.id,quantity:2}]}})
- const {data:carts}=await query.graph({entity:'cart',fields:['id','items.quantity','items.unit_price'],filters:{id:cart.id}})
- const persisted=carts[0] as unknown as {items:{quantity:number,unit_price:number}[]}
- assert.equal(persisted.items.length,1)
- assert.equal(Number(persisted.items[0].quantity),2)
- assert.equal(Number(persisted.items[0].unit_price),12.34)
- await assert.rejects(()=>addToCartWorkflow(container).run({input:{cart_id:cart.id,items:[{variant_id:v.id,quantity:2}]}}))
- await updateProductsWorkflow(container).run({input:{selector:{id:v.product_id},update:{status:'draft'}}})
+ try {
+  await updateInventoryLevelsWorkflow(container).run({input:{updates:[{id:levels[0].id,inventory_item_id:items[0].id,location_id:location,stocked_quantity:3}]}})
+  const {result:cart}=await createCartWorkflow(container).run({input:{region_id:region,sales_channel_id:channel}})
+  await addToCartWorkflow(container).run({input:{cart_id:cart.id,items:[{variant_id:v.id,quantity:2}]}})
+  const {data:carts}=await query.graph({entity:'cart',fields:['id','items.quantity','items.unit_price'],filters:{id:cart.id}})
+  const persisted=carts[0] as unknown as {items:{quantity:number,unit_price:number}[]}
+  assert.equal(persisted.items.length,1)
+  assert.equal(Number(persisted.items[0].quantity),2)
+  assert.equal(Number(persisted.items[0].unit_price),12.34)
+  await assert.rejects(()=>addToCartWorkflow(container).run({input:{cart_id:cart.id,items:[{variant_id:v.id,quantity:2}]}}))
+ } finally {
+  await updateProductsWorkflow(container).run({input:{selector:{id:v.product_id},update:{status:'draft'}}})
+ }
  console.log('Verified native Medusa prices, persisted cart, quantity guard and restored draft status in disposable CI')
 }
