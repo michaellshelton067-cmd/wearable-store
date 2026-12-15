@@ -6,3 +6,4 @@ CREATE TABLE IF NOT EXISTS customer_sessions (
 );
 CREATE INDEX IF NOT EXISTS customer_sessions_customer_idx ON customer_sessions(customer_id);
 CREATE INDEX IF NOT EXISTS customer_sessions_expiry_idx ON customer_sessions(expires_at);
+ALTER TABLE customer_sessions ADD COLUMN IF NOT EXISTS encrypted_provider_token bytea;

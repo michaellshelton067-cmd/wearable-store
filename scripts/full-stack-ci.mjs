@@ -1,3 +1,5 @@
+import {verifyCustomerAccounts} from './verify-customer-accounts.mjs';
+import {createHash,randomBytes} from 'node:crypto';
 import {verifyBrand} from './verify-brand.mjs';
 import {spawn,execFileSync} from 'node:child_process';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
@@ -6,7 +8,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 if(process.env.CI!=='true'||process.env.STACK_CI_TEST!=='true'||process.env.RAILWAY_ENVIRONMENT_ID)throw Error('Disposable CI only');
-const adminToken='a'.repeat(64),medusaToken='disposable-ci-stack-read-token-000000000';
+const readerToken='b'.repeat(64),adminToken='a'.repeat(64),medusaToken='disposable-ci-stack-read-token-000000000';
 const pgPort=Number(process.env.STACK_CI_PG_PORT??5432);
 const redisPort=Number(process.env.STACK_CI_REDIS_PORT??6379);
 for(const port of [pgPort,redisPort])assert.ok(Number.isInteger(port)&&port>0&&port<=65535);
@@ -22,10 +24,11 @@ async function ready(url,child){for(let i=0;i<90;i++){if(child.exitCode!==null)t
 const auth={Authorization:'Bearer '+adminToken,'Content-Type':'application/json'};
 async function json(url,opts={}){const r=await fetch(url,{...opts,signal:AbortSignal.timeout(12000)});assert.equal(r.status,200,url+' returned '+r.status);return r.json();}
 try{
- const m=start('providers/medusa/.medusa/server',['../../node_modules/@medusajs/cli/cli.js','start','--host','127.0.0.1'],{DATABASE_URL:db('wearable_medusa'),REDIS_URL:'redis://127.0.0.1:'+redisPort,JWT_SECRET:'disposable-build-only-jwt-0000000000',COOKIE_SECRET:'disposable-build-only-cookie-00000000',STORE_CORS:store,ADMIN_CORS:admin,AUTH_CORS:admin,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PORT:'9000'});
+ const medusaEnv={DATABASE_URL:db('wearable_medusa'),REDIS_URL:'redis://127.0.0.1:'+redisPort,JWT_SECRET:'disposable-build-only-jwt-0000000000',COOKIE_SECRET:'disposable-build-only-cookie-00000000',STORE_CORS:store,ADMIN_CORS:admin,AUTH_CORS:admin,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PORT:'9000'};
+ const m=start('providers/medusa/.medusa/server',['../../node_modules/@medusajs/cli/cli.js','start','--host','127.0.0.1'],medusaEnv);
  const c=start('providers/payload',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3001'],{DATABASE_URL:db('wearable_payload'),PAYLOAD_SECRET:'disposable-payload-ci-only-secret-000000'});
  await Promise.all([ready(medusa+'/health',m),ready(cms+'/api/healthz',c)]);
- const a=start('.',['admin-server.mjs'],{ADMIN_MODE:'railway-private',PORT:'8080',RAILWAY_PRIVATE_DOMAIN:'draft-admin.railway.internal',ADMIN_ACCESS_TOKEN:adminToken,DRAFT_STORAGE:'postgres',DATABASE_URL:db('wearable_catalog'),DRAFT_CATALOG_READ_ENABLED:'true',MEDUSA_INTERNAL_URL:medusa,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readerKey});
+ const a=start('.',['admin-server.mjs'],{ADMIN_MODE:'railway-private',PORT:'8080',RAILWAY_PRIVATE_DOMAIN:'draft-admin.railway.internal',ADMIN_ACCESS_TOKEN:adminToken,ADMIN_READER_TOKEN:readerToken,DRAFT_STORAGE:'postgres',DATABASE_URL:db('wearable_catalog'),DRAFT_CATALOG_READ_ENABLED:'true',MEDUSA_INTERNAL_URL:medusa,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readerKey});
  await ready(admin+'/healthz',a);
  const sf=start('storefront',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3180'],{PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readerKey,DRAFT_CATALOG_URL:admin+'/api/internal/catalog',PORT:'3180',RAILWAY_PRIVATE_DOMAIN:'storefront.railway.internal'});
  await ready(store+'/api/healthz',sf);
@@ -63,6 +66,9 @@ try{
   assert.equal((await fetch(admin+'/api/admin/workspace',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(12000)})).status,401);
  }
  assert.equal((await fetch(medusa+'/internal/catalog',{headers:{Authorization:'Bearer invalid-ci-token'},signal:AbortSignal.timeout(12000)})).status,401);
+ const readHeaders={Authorization:'Bearer '+readerToken};
+ assert.equal((await json(admin+'/api/admin/session',{headers:readHeaders})).role,'reader');
+ assert.equal((await fetch(admin+'/api/admin/editorial/gold',{method:'PATCH',headers:readHeaders,body:'{}'})).status,403);
  const deniedEdit=await fetch(admin+'/api/admin/editorial/gold',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'Unauthorized fixture'}),signal:AbortSignal.timeout(12000)});
  assert.equal(deniedEdit.status,401);
  await verifyBrand(cms,store);
@@ -77,6 +83,9 @@ try{
  assert.ok(html.includes('aria-label="Gold overhead fixture"'));assert.ok(html.includes('<figcaption>Fixture caption</figcaption>'));
  const variants=await json(admin+'/api/admin/catalog',{headers:auth});const variant=variants.rows.find(v=>v.sku==='OR5-GOLD-6');assert.ok(variant);
  await json(admin+'/api/admin/variants/OR5-GOLD-6',{method:'PATCH',headers:auth,body:JSON.stringify({revision:variant.revision,retail_price_cents:12345,stock_quantity:2,source_note:'Disposable CI price and stock fixture'})});
+ const audit=await json(admin+'/api/admin/audit',{headers:readHeaders});
+ assert.deepEqual(audit.map(event=>event.kind).sort(),['editorial','media','variant']);
+ assert.ok(!JSON.stringify(audit).includes('Integration fixture review'));
  const comparison=await json(admin+'/api/admin/inventory',{headers:auth});
  assert.equal(comparison.rows.find(row=>row.sku==='OR5-GOLD-6').status,'mismatch');
  const pricedPage=await fetch(store+'/oura-ring-5/gold');
@@ -124,7 +133,7 @@ try{
   assert.equal(fallback.checkout_available,false);
   assert.equal(fallback.inventory_verified,false);
  }else{assert.ok(outage.status>=400);}
- const adminRecovered=start('.',['admin-server.mjs'],{ADMIN_MODE:'railway-private',PORT:'8080',RAILWAY_PRIVATE_DOMAIN:'draft-admin.railway.internal',ADMIN_ACCESS_TOKEN:adminToken,DRAFT_STORAGE:'postgres',DATABASE_URL:db('wearable_catalog'),DRAFT_CATALOG_READ_ENABLED:'true',MEDUSA_INTERNAL_URL:medusa,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readerKey});
+ const adminRecovered=start('.',['admin-server.mjs'],{ADMIN_MODE:'railway-private',PORT:'8080',RAILWAY_PRIVATE_DOMAIN:'draft-admin.railway.internal',ADMIN_ACCESS_TOKEN:adminToken,ADMIN_READER_TOKEN:readerToken,DRAFT_STORAGE:'postgres',DATABASE_URL:db('wearable_catalog'),DRAFT_CATALOG_READ_ENABLED:'true',MEDUSA_INTERNAL_URL:medusa,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readerKey});
  await ready(admin+'/healthz',adminRecovered);
  const afterOutage=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
  assert.equal(afterOutage.draft_subtotal_cents,24690);
@@ -171,18 +180,22 @@ try{
   console.log('Sandbox webhook deduplication and order confirmation verified');
 
  }finally{await paymentPool.end();delete process.env.SANDBOX_PAYMENT_TEST;}
+ await verifyCustomerAccounts({medusaEnv,customerDatabase:db('wearable_catalog')});
  const backupDir=mkdtempSync(join(tmpdir(),'wearable-ci-backup-'));
  const backup=join(backupDir,'catalog.dump');
- const restoredDb='wearable_catalog_restore_ci';
+ const restoredDb='wearable_catalog_restore_ci_'+randomBytes(8).toString('hex');
+ let createdRestoreDatabase=false;
  try{
   execFileSync('pg_dump',['--format=custom','--file='+backup,db('wearable_catalog')],{timeout:60000});
   execFileSync('createdb',['--maintenance-db='+db('postgres'),restoredDb],{timeout:30000});
+  createdRestoreDatabase=true;
   execFileSync('pg_restore',['--exit-on-error','--no-owner','--no-privileges','--dbname='+db(restoredDb),backup],{timeout:60000});
   const dump=name=>execFileSync('pg_dump',['--data-only','--no-owner','--no-privileges',db(name)],{encoding:'utf8',timeout:60000}).split('\n').filter(line=>!line.startsWith('\\restrict ')&&!line.startsWith('\\unrestrict ')).join('\n');
-  assert.equal(dump(restoredDb),dump('wearable_catalog'),'Restored catalog data must match source');
+  const digest=name=>createHash('sha256').update(dump(name)).digest('hex');
+  assert.equal(digest(restoredDb),digest('wearable_catalog'),'Restored catalog data must match source');
   console.log('Disposable catalog backup and restore verified');
  }finally{
-  try{execFileSync('dropdb',['--if-exists','--maintenance-db='+db('postgres'),restoredDb],{timeout:30000});}finally{rmSync(backupDir,{recursive:true,force:true});}
+  try{if(createdRestoreDatabase)execFileSync('dropdb',['--if-exists','--maintenance-db='+db('postgres'),restoredDb],{timeout:30000});}finally{rmSync(backupDir,{recursive:true,force:true});}
  }
  console.log('Full stack verified: real Medusa and Payload HTTP, PostgreSQL admin edits, CMS comparison, storefront editorial and current-price quote, anonymous denial, checkout disabled');
 }finally{for(const c of children.reverse())c.kill('SIGTERM');}

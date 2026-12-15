@@ -7,3 +7,7 @@ body{background:var(--brand-background,#f5f4ef)}.button,.sizes button[aria-press
 .product-media figcaption{margin-top:.75rem;overflow-wrap:anywhere}
 .ring-art[data-view="overhead"] .ring{aspect-ratio:1;transform:none}
 .ring-art[data-view="detail"] .ring{transform:rotate(-25deg) scale(1.75)}
+.account-form{display:grid;gap:1rem;max-width:26rem}
+.account-form label{display:grid;gap:.4rem}
+.account-form input{padding:.8rem;font:inherit;border:1px solid currentColor;border-radius:.5rem;min-width:0}
+.account-form .link{background:transparent;color:inherit;font:inherit;border:0;cursor:pointer}

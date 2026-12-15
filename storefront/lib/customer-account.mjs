@@ -1,0 +1,53 @@
+import 'server-only';
+import {cookies} from 'next/headers';
+import pg from 'pg';
+import {customerLoginHandler,customerLogout} from '../../src/customer-auth-http.mjs';
+import {medusaCustomerIdentity} from '../../src/medusa-customer-identity.mjs';
+import {customerSessionRepository} from '../../src/customer-session-repository.mjs';
+import {customerLoginLimiter} from '../../src/customer-login-limiter.mjs';
+import {readCustomerSession,decryptProviderToken} from '../../src/customer-session.mjs';
+
+let services;
+function accountServices(){
+ if(services)return services;
+ const {CUSTOMER_DATABASE_URL,MEDUSA_CUSTOMER_URL,MEDUSA_PUBLISHABLE_KEY,CUSTOMER_ALLOWED_ORIGIN}=process.env;
+ if(!CUSTOMER_DATABASE_URL||!CUSTOMER_ALLOWED_ORIGIN)throw Error('Account configuration required');
+ const origin=new URL(CUSTOMER_ALLOWED_ORIGIN);
+ if(origin.origin!==CUSTOMER_ALLOWED_ORIGIN||
+   !(origin.protocol==='https:'||(origin.protocol==='http:'&&['localhost','127.0.0.1'].includes(origin.hostname))))
+  throw Error('Secure account origin required');
+ const identityProvider=medusaCustomerIdentity({baseUrl:MEDUSA_CUSTOMER_URL,publishableKey:MEDUSA_PUBLISHABLE_KEY});
+ const pool=new pg.Pool({connectionString:CUSTOMER_DATABASE_URL,max:5,connectionTimeoutMillis:5000,statement_timeout:5000});
+ pool.on('error',()=>console.error('Customer session database unavailable'));
+ services={identityProvider,sessions:customerSessionRepository(pool),rateLimiter:customerLoginLimiter(pool),
+  allowedOrigin:origin.origin,enabled:true};
+ return services;
+}
+
+const cookieToken=async()=> (await cookies()).get('__Host-customer_session')?.value;
+const unavailable=()=>Response.json({error:'Unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});
+
+export async function accountAction(action,request){
+ if(process.env.CUSTOMER_AUTH_ENABLED!=='true')return unavailable();
+ try{
+  const config=accountServices();
+  if(action==='logout')return await customerLogout(request,config,await cookieToken());
+  return await customerLoginHandler({...config,register:action==='register'})(request);
+ }catch{return unavailable();}
+}
+
+export async function accountState(includeOrders=false){
+ if(process.env.CUSTOMER_AUTH_ENABLED!=='true')return {state:'disabled'};
+ try{
+  const {sessions,identityProvider}=accountServices();
+  const token=await cookieToken();
+  if(!token)return {state:'guest'};
+  const record=await readCustomerSession({token},sessions);
+  if(!includeOrders)return {state:'signed-in'};
+  const accessToken=decryptProviderToken(token,record);
+  const orders=await identityProvider.orders({accessToken,customerId:record.customerId});
+  return {state:'signed-in',orders};
+ }catch(error){
+  return {state:error.message==='Authentication required'?'guest':'unavailable'};
+ }
+}
