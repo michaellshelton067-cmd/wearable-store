@@ -114,5 +114,17 @@ export function setupOperations({node,$,token}){
   if(confirm('Remove probes older than 90 days, closed evidence references after 30 days and expired link digests?'))run({action:'retain'});
  });
  button(controls,'Clear credentials',()=>{staff.value='';proof.value='';output.replaceChildren();});
- panel.append(controls,actions,finance,notice,output);
+ const reports=node('div',undefined,'controls');
+ const select=(title,options)=>{
+  const label=node('label',title),control=node('select');
+  for(const value of options)control.add(new Option(value||'All',value));
+  label.append(control);reports.append(label);return control;
+ };
+ const days=select('Last days',['30','1','7','90']),gateway=select('Gateway',['','stripe','paypal']);
+ const state=select('Current state',['','pending','authorized','paid','canceled','refunding','refunded']);
+ button(reports,'Payment report',()=>run({action:'report',days:Number(days.value),provider:gateway.value,state:state.value},({rows})=>{
+  display(rows);
+  output.prepend(node('p','UTC start date. Amounts in minor units. Captured % counts captures including refunds divided by started attempts. Declines can later recover. See payouts for recorded fees and net.'));
+ }));
+ panel.append(controls,actions,finance,reports,notice,output);
 }

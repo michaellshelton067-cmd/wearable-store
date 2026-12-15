@@ -162,3 +162,17 @@ test('private writes require named staff and retention preserves recent payment 
  const row=(await pool.query('SELECT access_hash,amount FROM sandbox_payments WHERE id=$1',[id])).rows[0];
  assert.deepEqual(row,{access_hash:null,amount:1200});
 });
+
+test('report counts an attempt once across duplicate events and later refunds',async t=>{
+ const {pool,id,run}=await fixture(t,['reports'],{});
+ await assert.rejects(run('report',{days:365}));
+ const report=async()=> (await run('report',{days:7,provider:'stripe',state:'paid'})).rows;
+ const count=(rows,key)=>rows.reduce((sum,row)=>sum+Number(row[key]),0);
+ const before=await report();
+ await pool.query("INSERT INTO sandbox_payment_events(payment_id,kind) SELECT $1,unnest(ARRAY['pending','pending','recovery.declined','access.redeemed','paid'])",[id]);
+ await pool.query('UPDATE sandbox_payments SET refunded_minor=250 WHERE id=$1',[id]);
+ const after=await report();
+ for(const [key,value] of Object.entries({captured:1,attempts:1,recovered:1,collected:1200,refunded:250,declined_attempts:1}))
+  assert.equal(count(after,key)-count(before,key),value);
+ assert.deepEqual((await run('report',{currency:'eur'})).rows,[]);
+});

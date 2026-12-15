@@ -17,7 +17,7 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | PAY-11 | On-demand credential probes, current revision latency, delivery and operational queues | Live sandbox observation with private credentials |
 | PAY-12 | Fixed private notices and per-staff acknowledgement | In-app only. No campaigns, SMS or template editor |
 | PAY-13 | Named staff grants, step-up credentials, trusted socket IP checks, immutable audit and retention | Private provisioning and independent factor acceptance |
-| PAY-14 | Local ledger net amount | Lightweight queries over recorded payments, separate currencies and explicit denominators. No analytics engine |
+| PAY-14 | Rolling attempt cohorts, gateway and state filters, currency-separated totals and payout fees | External settlement evidence |
 | PAY-15 | Local browser fixtures, PostgreSQL concurrency, native commerce and recovery tests | Real provider sandbox lifecycles, integrated order evidence, full failure matrix and hosted clearance |
 
 ## Acceptance gates
@@ -129,3 +129,7 @@ Open Payment notices to review the latest 100 unacknowledged events and deadline
 Provision PAYMENT_STAFF privately as a JSON array of distinct id, digest, step and grants. Each digest and step is the lowercase SHA-256 hex of a different random 64-character lowercase hex credential. Use separate credentials per person. Keep the base admin login and enter supplemental credentials under Payment operations. Step-up is a separate static credential, not MFA. Private writes require a staff record. Legacy local development retains existing controls when the roster is entirely absent. New operations always require a roster and managed gateways. Optional PAYMENT_ADMIN_IPS is a comma-separated socket address list. Forwarded IP headers are ignored.
 
 Read grants are disputes, finance, health, notices, audit and reports. Sensitive grants are configure, verify, replay, refund, export, evidence, submit, settle and retention. Refund roster IDs must match the acting staff ID and still require independent approval. Local Medusa capture and void use matching grants and PAYMENT_OPERATOR_TOKEN and PAYMENT_OPERATOR_PROOF when the roster is configured. Never log request headers. Apply retention explicitly to remove expired link digests, stale probes and closed evidence references. Financial records and audit events are retained.
+
+## PAY-14 payment reporting
+
+Payment report groups first recorded pending events by UTC date, provider and currency over 1, 7, 30 or 90 rolling days. Current state is a filter. Captured percent includes subsequently refunded captures over started attempts. Declines and disputes are counts of affected attempts. Recovery means a resumed attempt with a capture. Outstanding is pending and authorized value, not a settlement forecast. Legacy rows without start evidence are omitted. Payout fees and net use statement dates and stay separate from attempt totals.

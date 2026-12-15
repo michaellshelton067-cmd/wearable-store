@@ -141,3 +141,7 @@ PAY-11 pushed as 3675e08. Four operations integrations passed including concurre
 ## 2026-12-15 | PAY-13 staff controls
 
 PAY-12 pushed as 132ecf1. Extended staff attribution and permission checks across sensitive routes, blocked gateway disconnection on authorized payments, added private fail-closed behavior and retention. Six operations integrations, twelve prior payment integrations, 114 root, 25 storefront and the gateway browser passed locally. Credentials have not been provisioned externally.
+
+## 2026-12-15 | PAY-14 payment reporting
+
+PAY-13 pushed as bb6cd77. Seven operations integrations passed. Duplicate events counted once and partial refunds, resumed attempts, empty currencies and invalid windows were tested.
