@@ -31,3 +31,6 @@ Continue V48 audit coverage and V49 customer registration, authenticated login/l
 V46–V54 as specified in AGENTS.md. Real external sandbox credentials and production approval remain separate gates.
 ## Handoff
 Update this file with verified commit IDs, tests, blockers and next actionable task after each development batch.
+
+## 2026-12-15 | V52 and payment roadmap
+Base 2032f74 synchronized. All four push checks failed, connected log returned 404, cause unconfirmed. Scoped provider build defaults to the build command and adopted Next's generated Payload TypeScript settings. Node 22.23.5 root 98/98, storefront 25/25, storefront and Payload builds passed. Docker absent, image execution pending. Production audits reported zero high/critical, Medusa 61 moderate and Payload 5 moderate. Next verify connected migrations, recovery and admin payments.

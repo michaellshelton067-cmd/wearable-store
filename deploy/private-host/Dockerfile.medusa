@@ -3,8 +3,7 @@ WORKDIR /app
 COPY providers/medusa/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY providers/medusa/ ./
-ENV DATABASE_URL=postgres://build:build@127.0.0.1:5432/wearable_medusa REDIS_URL=redis://127.0.0.1:6379 JWT_SECRET=build-only-medusa-jwt-placeholder-000000 COOKIE_SECRET=build-only-medusa-cookie-placeholder-000000 STORE_CORS=http://localhost:3180 ADMIN_CORS=http://localhost:8080 AUTH_CORS=http://localhost:8080
-RUN npm run build && ln -s /app/node_modules /app/.medusa/server/node_modules && chown -R node:node /app
+RUN DATABASE_URL=postgres://build:build@127.0.0.1:5432/wearable_medusa REDIS_URL=redis://127.0.0.1:6379 JWT_SECRET=build-only-medusa-jwt-placeholder-000000 COOKIE_SECRET=build-only-medusa-cookie-placeholder-000000 STORE_CORS=http://localhost:3180 ADMIN_CORS=http://localhost:8080 AUTH_CORS=http://localhost:8080 npm run build && ln -s /app/node_modules /app/.medusa/server/node_modules && chown -R node:node /app
 USER node
 WORKDIR /app/.medusa/server
 CMD ["npm","start"]

@@ -16,6 +16,25 @@ V51 editorial and commerce CMS integration; no drag-and-drop page builder.
 V52 private infrastructure consolidation, backups, migrations and recovery.
 V53 end-to-end, security, accessibility, performance and operational acceptance.
 V54 private client demonstration and reproducible handover.
+Include connected-stack acceptance and recovery evidence in V54.
+## Sandbox payment integration
+V55 integrate payment management and official dashboard links into the existing admin.
+V56 encrypt credentials with a separately managed key, mask identifiers, restrict access and audit rotation.
+V57 verify Stripe sandbox account identity and capability state.
+V58 integrate Stripe Payment Element with server-priced orders.
+V59 integrate Express Checkout with eligible dynamic wallets.
+V60 verify eligible installment methods, redirects and declined payments.
+V61 integrate PayPal sandbox checkout with server-side order verification.
+V62 connect PayPal sandbox accounts and verify merchant identity.
+V63 persist provider transaction IDs, currencies and immutable ledger entries.
+V64 authorize and capture with idempotent retries.
+V65 enforce refund limits under concurrent full and partial refunds.
+V66 verify webhook signatures on raw requests before processing.
+V67 deduplicate deliveries and recover from delayed or out-of-order events.
+V68 reconcile provider balances and orders, surfacing discrepancies.
+V69 rehearse outage recovery, credential rotation and audited operator workflows.
+V70 demonstrate connected sandbox acceptance for both providers with redacted evidence.
+Keep live payments disabled. Never expose secrets in logs, browser responses or fixtures. Require verified provider outcomes before fulfillment.
 ## Acceptance
 Inspect latest CI first. Diagnose failures from logs; if logs unavailable, report uncertainty. Run root npm test and storefront tests/build, native provider runtime tests, full-stack integration and dependency security review. Preserve high-severity audit gate. Add regression tests for changes. Verify all four workflows on the same commit before claiming acceptance. Report actual results, commit IDs, outstanding blockers and next task. Do not mark a milestone complete for schema or mock-only work. If blocked on credentials, proceed with independent tasks. Do not invent test results.
 ## Task execution
