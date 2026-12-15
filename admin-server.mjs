@@ -1,6 +1,6 @@
 import http from 'node:http';
 import {reconcileInventory} from './src/provider-status.mjs';
-import { adminRuntime,isAuthorized,isAllowedRequest } from './src/admin-runtime.mjs';
+import { adminRuntime,adminRole,canAccess,isAllowedRequest } from './src/admin-runtime.mjs';
 import { readFile,mkdir } from 'node:fs/promises';
 import { openDraftDb } from './src/draft-db.mjs';
 import { openEditorial, workspaceStatus } from './src/workspace.mjs';
@@ -25,7 +25,6 @@ async function connect(){
 }
 const stores=usePostgres?await connect():{db:openDraftDb(dbPath),editorial:openEditorial(dbPath)};
 const {db,editorial}=stores;
-const authorized=req=>isAuthorized(req.headers.authorization,runtime.token);
 const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
 async function body(req){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>16384)throw Error('Request too large');parts.push(chunk);}return JSON.parse(Buffer.concat(parts).toString());}
 const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
@@ -37,7 +36,10 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
 const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
  if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectDraftCatalog(await db.list()));
  if(path==='/api/internal/editorial'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectEditorial(await editorial.list(),await editorial.media.latest()));
- if(!authorized(req))return json(res,401,{error:'Admin token required'});
+ const role=adminRole(req.headers.authorization,runtime);
+ if(!role)return json(res,401,{error:'Admin token required'});
+ if(!canAccess(role,req.method,path))return json(res,403,{error:'Read-only session'});
+ if(req.method==='GET'&&path==='/api/admin/session')return json(res,200,{role});
  if(process.env.CATALOG_WRITES_PAUSED==='true'&&req.method==='PATCH')return json(res,503,{error:'Catalog maintenance: edits paused'});
  if(req.method==='GET'&&path==='/api/admin/workspace'){const workspace=workspaceStatus(await db.list(),await editorial.list());const providers=await providerStatus();workspace.integrations=workspace.integrations.map(i=>providers.find(p=>p.name===i.name)??(i.name==='PostgreSQL'&&usePostgres?{name:i.name,status:'connected_read_only'}:i));return json(res,200,{...workspace,storage_backend:usePostgres?'postgresql':'sqlite'});}
  if(req.method==='GET'&&path==='/api/admin/editorial/sync-preview'){try{return json(res,200,planEditorialSync(await editorial.list(),await readPayloadEditorial()));}catch{return json(res,503,{error:'Private CMS snapshot unavailable'});}}

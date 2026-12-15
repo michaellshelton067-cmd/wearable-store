@@ -7,7 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 test('local administration enforces authentication, origin, revision and draft-only publication', {timeout:15000}, async()=>{
  const dir=mkdtempSync(join(tmpdir(),'wearable-admin-'));
- const child=spawn(process.execPath,['admin-server.mjs'],{env:{...process.env,ADMIN_PORT:'0',DRAFT_CATALOG_READ_ENABLED:'true',DRAFT_DB:join(dir,'test.sqlite')},stdio:['ignore','pipe','pipe']});
+ const reader='b'.repeat(64);
+ const child=spawn(process.execPath,['admin-server.mjs'],{env:{...process.env,ADMIN_PORT:'0',ADMIN_READER_TOKEN:reader,DRAFT_CATALOG_READ_ENABLED:'true',DRAFT_DB:join(dir,'test.sqlite')},stdio:['ignore','pipe','pipe']});
  try{
   const {base,token}=await new Promise((resolve,reject)=>{let output='';child.once('error',reject);child.once('exit',code=>reject(Error('Admin exited before ready: '+code)));child.stdout.on('data',data=>{output+=data;const m=output.match(/Private admin: (http:\/\/127\.0\.0\.1:\d+)\nSession token: ([a-f0-9]{64})/);if(m)resolve({base:m[1],token:m[2]});});});
   const get=(path,opts={})=>fetch(base+path,{...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...opts.headers}});
@@ -24,6 +25,14 @@ test('local administration enforces authentication, origin, revision and draft-o
   assert.equal((await get(path,{method:'PATCH',body:JSON.stringify({revision:0,stock_quantity:2,source_note:'Synthetic test'})})).status,409);
   const w=await (await get('/api/admin/workspace')).json();assert.equal(w.checkout_enabled,false);assert.equal(w.counts.stock,1);
   assert.equal((await get('/api/admin/editorial')).status,200);
+  const access={Authorization:'Bearer '+reader};
+  assert.deepEqual(await (await get('/api/admin/session',{headers:access})).json(),{role:'reader'});
+  assert.deepEqual(await (await get('/api/admin/session')).json(),{role:'editor'});
+  assert.equal((await get('/api/admin/catalog',{headers:access})).status,200);
+  for(const target of [path,'/api/admin/editorial/gold','/api/admin/media/gold']){
+   const res=await get(target,{headers:access,method:'PATCH',body:'{}'});
+   assert.equal(res.status,403);
+  }
   const media='/api/admin/media/gold';
   const patch={revision:0,view:'overhead',alt:'Top view of gold ring',caption:'Gold'};
   const save=body=>get(media,{method:'PATCH',body:JSON.stringify(body)});

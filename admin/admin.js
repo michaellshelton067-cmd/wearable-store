@@ -1,10 +1,26 @@
-const $=id=>document.getElementById(id);let token='',rows=[],selected=null;const edit=$('edit'),fmt=v=>v===null?'—':(v/100).toFixed(2);const moneyFields=['price_cents','cost_cents','shipping_cents','fees_cents','ads_cents','returns_reserve_cents'];
+const $=id=>document.getElementById(id);let readOnly=true,token='',rows=[],selected=null;const edit=$('edit'),fmt=v=>v===null?'—':(v/100).toFixed(2);const moneyFields=['price_cents','cost_cents','shipping_cents','fees_cents','ads_cents','returns_reserve_cents'];
 const api=async(path,opts={})=>{const r=await fetch('/api/admin/'+path,{...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
-function render(){const q=$('search').value.toLowerCase(),f=$('finish').value;$('rows').replaceChildren();for(const v of rows.filter(v=>(!f||v.finish===f)&&`${v.sku} ${v.finish} ${v.size}`.toLowerCase().includes(q))){const tr=node('tr');for(const value of [v.sku,v.finish,v.size,v.stock_quantity??'—',fmt(v.retail_price_cents),v.gtin??'—'])tr.append(node('td',value));const cell=node('td'),btn=node('button','Edit');btn.type='button';btn.onclick=()=>select(v);cell.append(btn);tr.append(cell);$('rows').append(tr);}}
-function select(v){selected=v;$('selection').textContent=v.sku+' · Revision '+v.revision;edit.querySelector('fieldset').disabled=false;for(const k of ['gtin','stock_quantity','retail_price_cents','supplier_cost_cents','source_note'])edit.elements[k].value=v[k]===null?'':k.endsWith('_cents')?fmt(v[k]):v[k];$('editstatus').textContent='';}
+function render(){const q=$('search').value.toLowerCase(),f=$('finish').value;$('rows').replaceChildren();for(const v of rows.filter(v=>(!f||v.finish===f)&&`${v.sku} ${v.finish} ${v.size}`.toLowerCase().includes(q))){const tr=node('tr');for(const value of [v.sku,v.finish,v.size,v.stock_quantity??'—',fmt(v.retail_price_cents),v.gtin??'—'])tr.append(node('td',value));const cell=node('td'),btn=node('button',readOnly?'View':'Edit');btn.type='button';btn.onclick=()=>select(v);cell.append(btn);tr.append(cell);$('rows').append(tr);}}
+function select(v){selected=v;$('selection').textContent=v.sku+' · Revision '+v.revision;edit.querySelector('fieldset').disabled=readOnly;for(const k of ['gtin','stock_quantity','retail_price_cents','supplier_cost_cents','source_note'])edit.elements[k].value=v[k]===null?'':k.endsWith('_cents')?fmt(v[k]):v[k];$('editstatus').textContent='';}
 async function load(){await loadWorkspace();await loadOrders();const d=await api('catalog');rows=d.rows;const current=$('finish').value;$('finish').replaceChildren(new Option('All finishes',''),...Array.from(new Set(rows.map(v=>v.finish))).map(v=>new Option(v,v)));$('finish').value=current;$('stats').replaceChildren();for(const [label,val] of [['Draft variants',d.count],['GTIN entered',d.gtin_entered],['Stock entered',d.stock_entered],['Price entered',d.price_entered],['Cost entered',d.cost_entered]]){const card=node('div',undefined,'stat');card.append(node('b',val),node('span',label));$('stats').append(card);}render();const events=await api('audit');$('events').replaceChildren(...(events.length?events.map(e=>node('div',`${e.created_at} · ${e.sku} · rev ${e.new_revision} · ${JSON.parse(e.changed_fields).join(', ')}`,'event')):[node('p','No edits recorded.')]));}
-$('connect').onclick=async()=>{token=$('token').value.trim();try{await load();$('workspace').hidden=false;$('login').hidden=true;$('token').value='';}catch(e){token='';$('connection').textContent=e.message;}};
+$('connect').onclick=async()=>{
+ $('connect').disabled=true;
+ token=$('token').value.trim();
+ try{
+  const {role}=await api('session');
+  readOnly=role!=='editor';
+  $('session-role').textContent=readOnly?'Read-only session. Changes are disabled.':'Editor session';
+  for(const field of document.querySelectorAll('#seo-form input,#seo-form textarea,#seo-form button,#media-view,#media-alt,#media-caption,#media-form button')){
+   field.disabled=readOnly;
+  }
+  await load();
+  $('workspace').hidden=false;
+  $('login').hidden=true;
+  $('token').value='';
+ }catch(e){token='';$('connection').textContent=e.message;}
+ finally{$('connect').disabled=false;}
+};
 $('search').oninput=render;$('finish').onchange=render;$('reload').onclick=()=>load().catch(e=>$('editstatus').textContent=e.message);
 edit.onsubmit=async e=>{e.preventDefault();if(!selected)return;const patch={revision:selected.revision};for(const k of ['gtin','stock_quantity','retail_price_cents','supplier_cost_cents','source_note']){const x=edit.elements[k].value.trim();patch[k]=x===''?null:k.endsWith('_cents')?Math.round(Number(x)*100):k==='stock_quantity'?Number(x):x;}try{const v=await api('variants/'+selected.sku,{method:'PATCH',body:JSON.stringify(patch)});await load();select(v);$('editstatus').textContent='Draft saved.';}catch(e){$('editstatus').textContent=e.message;}};
 for(const k of moneyFields){const l=node('label',k.replace('_cents','').replaceAll('_',' ')+' (USD)'),input=node('input');input.name=k;input.type='number';input.min='0';input.step='.01';input.required=true;l.append(input);$('calcfields').append(l);}
