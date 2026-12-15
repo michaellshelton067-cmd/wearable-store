@@ -155,3 +155,7 @@ After the connected run the native manual receipt fixture initially failed on a 
 ## 2026-12-15 | Product administration handoff
 
 PAY-15 local batch pushed as f7a9d9d. Prepared docs/product-roadmap.md and verified twenty ordered phases. No product implementation or deployment in this batch. External sandbox acceptance and unimplemented alternate refund destinations remain open.
+
+## 2026-12-15 | PROD-01 identity comparison
+
+Base 7892875. See [field map and mismatch report](product-identity.md). Disposable local comparison blocked 32 of 48 variants for missing Payload identity. Write guard tests, 116 root tests and 20 payment integrations passed. No schema or runtime changes. Revert this commit to remove the diagnostic. No hosted runs on the base and external acceptance stays open.
