@@ -1,3 +1,4 @@
+import {verifyBrand} from './verify-brand.mjs';
 import {spawn,execFileSync} from 'node:child_process';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -22,7 +23,7 @@ try{
  await Promise.all([ready(medusa+'/health',m),ready(cms+'/api/healthz',c)]);
  const a=start('.',['admin-server.mjs'],{ADMIN_MODE:'railway-private',PORT:'8080',RAILWAY_PRIVATE_DOMAIN:'draft-admin.railway.internal',ADMIN_ACCESS_TOKEN:adminToken,DRAFT_STORAGE:'postgres',DATABASE_URL:db('wearable_catalog'),DRAFT_CATALOG_READ_ENABLED:'true',MEDUSA_INTERNAL_URL:medusa,MEDUSA_INTERNAL_READ_TOKEN:medusaToken,PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readFileSync('/tmp/wearable-ci-payload-key','utf8')});
  await ready(admin+'/healthz',a);
- const sf=start('storefront',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3180'],{DRAFT_CATALOG_URL:admin+'/api/internal/catalog',PORT:'3180',RAILWAY_PRIVATE_DOMAIN:'storefront.railway.internal'});
+ const sf=start('storefront',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3180'],{PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readFileSync('/tmp/wearable-ci-payload-key','utf8'),DRAFT_CATALOG_URL:admin+'/api/internal/catalog',PORT:'3180',RAILWAY_PRIVATE_DOMAIN:'storefront.railway.internal'});
  await ready(store+'/api/healthz',sf);
  console.log('Connected storefront health verified');
  execFileSync(process.execPath,['scripts/migrate-customer-auth.mjs'],{env:{...process.env,CUSTOMER_DATABASE_URL:db('wearable_catalog')},stdio:'inherit'});
@@ -54,6 +55,7 @@ try{
  assert.equal((await fetch(medusa+'/internal/catalog',{headers:{Authorization:'Bearer invalid-ci-token'},signal:AbortSignal.timeout(12000)})).status,401);
  const deniedEdit=await fetch(admin+'/api/admin/editorial/gold',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'Unauthorized fixture'}),signal:AbortSignal.timeout(12000)});
  assert.equal(deniedEdit.status,401);
+ await verifyBrand(cms,store);
  const anonymous=await fetch(cms+'/api/seo-pages');assert.ok([401,403].includes(anonymous.status));
  const pages=await json(admin+'/api/admin/editorial',{headers:auth});
  const gold=pages.find(p=>p.page_id==='gold');assert.ok(gold);
@@ -90,7 +92,7 @@ try{
  const stopped=new Promise(resolve=>sf.once('exit',resolve));
  sf.kill('SIGTERM');
  await Promise.race([stopped,delay(10000).then(()=>{if(sf.exitCode===null&&sf.signalCode===null)throw Error('Storefront shutdown timed out');})]);
- const restarted=start('storefront',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3180'],{DRAFT_CATALOG_URL:admin+'/api/internal/catalog',PORT:'3180',RAILWAY_PRIVATE_DOMAIN:'storefront.railway.internal'});
+ const restarted=start('storefront',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3180'],{PAYLOAD_INTERNAL_URL:cms,PAYLOAD_READER_KEY:readFileSync('/tmp/wearable-ci-payload-key','utf8'),DRAFT_CATALOG_URL:admin+'/api/internal/catalog',PORT:'3180',RAILWAY_PRIVATE_DOMAIN:'storefront.railway.internal'});
  await ready(store+'/api/healthz',restarted);
  const recovered=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
  assert.equal(recovered.draft_subtotal_cents,24690);

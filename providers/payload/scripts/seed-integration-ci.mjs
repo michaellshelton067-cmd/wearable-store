@@ -1,3 +1,5 @@
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {getPayload} from 'payload';
 import config from '../payload.config.ts';
 import {writeFileSync} from 'node:fs';
@@ -11,5 +13,9 @@ try{
  const reader=await payload.create({collection:'readers',data:{email:'fixture@example.invalid',enableAPIKey:true,apiKey:key},overrideAccess:true});
  assert.ok(reader.id,'Missing fixture reader');
  await payload.create({collection:'seo-pages',data:{pageId:'gold',title:'Integration fixture title',description:'Integration fixture description',keyword:'',reviewNote:'Integration fixture review'},overrideAccess:true});
- writeFileSync('/tmp/wearable-ci-payload-key',key,{mode:0o600});
+ const editor=await payload.create({collection:'editors',data:{email:'editor@example.invalid',password:randomBytes(32).toString('hex')}});
+ await payload.updateGlobal({slug:'brand-settings',overrideAccess:false,user:{...editor,collection:'editors'},data:{
+  displayName:'Fixture Store',headline:'Fixture headline',description:'Fixture brand description',accent:'#123456',background:'#fedcba'
+ }});
+ writeFileSync(join(tmpdir(),'wearable-ci-payload-key'),key,{mode:0o600});
 }finally{await payload.destroy();}

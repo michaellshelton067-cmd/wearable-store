@@ -2,6 +2,7 @@ import { buildConfig, type CollectionConfig, type Access } from 'payload'
 import { postgresAdapter } from '@payloadcms/db-postgres'
 import {fileURLToPath} from 'node:url'
 import path from 'node:path'
+import { brandSettings } from './brand-settings'
 
 const db = process.env.DATABASE_URL
 const secret = process.env.PAYLOAD_SECRET
@@ -36,4 +37,5 @@ export default buildConfig({
  typescript:{outputFile:path.resolve(path.dirname(fileURLToPath(import.meta.url)),'payload-types.ts')},
  db:postgresAdapter({pool:{connectionString:db},push:false,disableCreateDatabase:true}),
  collections:[editors,readers,seoPages],
+ globals:[brandSettings],
 })
