@@ -247,6 +247,19 @@ async function showTransaction(verify=false){
    renderRefunds(panel,id);
   }
   if(item.canVerify)txDetail.append(actionButton('Verify provider status',()=>showTransaction(true)));
+  txDetail.append(node('h4','Sandbox webhooks'),node('p','Private storefront path /api/checkout/webhook?provider='+item.provider));
+  for(const d of item.deliveries||[]){
+   const line=node('div','Delivery '+d.id+' / '+d.status+' / attempts '+d.attempts,'event');
+   if(d.status==='retry'||d.status==='processing')line.append(node('span',' / retry after '+new Date(d.retry_at).toLocaleString()));
+   if(item.canVerify&&d.status!=='processed')line.append(actionButton('Replay verified delivery',async()=>{
+    if(!confirm('Recheck the current sandbox provider status for this delivery?'))return;
+    try{
+     await api(txAPI+id+'/replay',{method:'POST',body:JSON.stringify({sequence:d.id})});
+     await showTransaction();
+    }catch{line.append(node('span',' Replay unavailable. Refresh and check the provider connection.'));}
+   }));
+   txDetail.append(line);
+  }
   if(verify){txDetail.append(node('p','Provider checked.'));await loadTransactions();}
   if(request!==detailSequence)return;
   txDetail.append(node('h4','Payment events'));

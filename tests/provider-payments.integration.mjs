@@ -51,3 +51,46 @@ test('durable ownership, provider lock, replay, recovery and concurrent refunds'
   assert.equal(stored.state,'refunded');assert.ok(!JSON.stringify(stored).includes('not-persisted'));
  }finally{await pool.end();}
 });
+
+test('verified webhook retries, dead letters, conflicting payloads and audited editor replay',async()=>{
+ const url=new URL(process.env.PAYMENT_TEST_URL);
+ assert.equal(url.hostname,'127.0.0.1');assert.equal(url.pathname,'/wearable_payments_ci');
+ const pool=new pg.Pool({connectionString:url.href});
+ try{
+  const {processDelivery}=await import('../src/provider-payments.mjs');
+  const id=await saveQuote(pool,'owner',{sandbox:true,total_cents:1250,expires_at:Date.now()+60000},['stripe']);
+  let down=true,calls=0;
+  const gateway={methods:['stripe'],start:async()=>({remote:'pi_'+id.id}),inspect:async()=>{
+   calls++;
+   if(down)throw Error('private fixture');
+   return {state:'paid',capture:'ch_'+id.id};
+  }};
+  await beginPayment(pool,gateway,{id:id.id,provider:'stripe',customerId:'owner'});
+  const env={STRIPE_TEST_WEBHOOK_SECRET:'whsec_fixture'};
+  const event={id:'evt_'+id.id,livemode:false,type:'payment_intent.succeeded',data:{object:{livemode:false,id:'pi_'+id.id}}};
+  const send=async data=>{
+   const raw=JSON.stringify(data),t=Math.floor(Date.now()/1000);
+   const mac=createHmac('sha256',env.STRIPE_TEST_WEBHOOK_SECRET).update(t+'.'+raw).digest('hex');
+   return acceptDelivery(pool,gateway,'stripe',new Headers({'stripe-signature':'t='+t+',v1='+mac}),raw,env);
+  };
+  assert.ok((await send(event)).retry);
+  await assert.rejects(send({...event,type:'payment_intent.canceled'}));
+  assert.ok((await send(event)).retry);
+  assert.equal(calls,1);
+  for(let i=0;i<2;i++){
+   await pool.query('UPDATE sandbox_webhook_inbox SET retry_at=now() WHERE payment_id=$1',[id.id]);
+   await send(event);
+  }
+  assert.ok((await send(event)).dead);
+  assert.equal(calls,3);
+  const item=(await pool.query('SELECT * FROM sandbox_webhook_inbox WHERE payment_id=$1',[id.id])).rows[0];
+  assert.equal(item.status,'dead');
+  assert.ok(!JSON.stringify(item).includes('private fixture'));
+  down=false;
+  await processDelivery(pool,gateway,id.id,item.id,true);
+  assert.ok((await send(event)).duplicate);
+  assert.equal(calls,4);
+  const events=(await pool.query('SELECT kind FROM sandbox_payment_events WHERE payment_id=$1 ORDER BY id',[id.id])).rows.map(r=>r.kind);
+  assert.deepEqual(events.slice(-3),['webhook.editor_replay_requested','paid','webhook.editor_replay_processed']);
+ }finally{await pool.end();}
+});

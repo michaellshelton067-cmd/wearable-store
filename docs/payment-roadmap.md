@@ -9,7 +9,7 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | PAY-03 | Search, 25-row pages, gateway and status filters, full event details, redacted operations, editor recheck and gated page CSV | Native order references, authorization, capture, void and broader request diagnostics |
 | PAY-04 | Full and custom partial sandbox refunds, approval holds, staff limits and reason codes | Line allocations, alternate destinations, credit notes, stock workflow and provider evidence |
 | PAY-05 | Owned USD orders, Stripe card holds, capture and void commands, native Medusa authorization, capture, cancellation, refunds, restart and replay checks | External sandbox lifecycle verification and private callback acceptance. PayPal checkout retains immediate capture |
-| PAY-06 | Stripe raw signature and freshness, PayPal verification API, delivery uniqueness and state lookup | Admin setup, PayPal freshness, durable failure diagnostics, retry, replay, dead letters and disorder coverage |
+| PAY-06 | Stripe raw signature and freshness, PayPal verification API, delivery uniqueness and state lookup | Private endpoint registration and real signed sandbox delivery. Local retry and replay evidence below |
 | PAY-07 | Expiring quotes, pending state | Failure classification, abandoned attempts, unpaid orders, expiring holds, retry links, reminders and cancellation |
 | PAY-08 | No payment link service | Bound draft and order links, single-use settlement and status |
 | PAY-09 | No dispute records | Deadlines, evidence, exposure, alerts, submission and outcomes |
@@ -83,3 +83,11 @@ For a verified Stripe hold, set SANDBOX_AUTH_ACTION to capture or void for one s
 For refunds use the PAY-04 request and separate review workflow. A linked payment must have a synchronized capture and no unrecorded refund. After provider completion synchronize again before requesting another refund. Reconciliation uses the verified cumulative amount and a native refund key per cumulative balance. Medusa manages the order credit and payment transactions. It never restocks implicitly. If an external PayPal partial refund has no verifiable amount, check the provider records and keep the order under review. Do not infer an amount from a status.
 
 For provider.verify_before_retry inspect provider state, currency, amount and capture identity. For medusa.compare_receipt_before_retry compare order ownership, order total plus prior credits, collection and receipt marker. Do not clear a hold or create another order to resolve a mismatch. Only synthetic provider evidence has been used locally.
+
+## PAY-06 verified webhook recovery
+
+Apply db/provider-payments.sql before the admin and checkout update. Use the gateway setup page for the private callback path and matching sandbox signing material. Do not publish a service for this test. The existing 1 MiB body limit and Stripe signature check apply before matching. PayPal requires a transmission time within five minutes and successful sandbox verification. Invalid signatures cannot create work.
+
+Verified, matched deliveries retain a body digest and payment reference. No raw payload or signature is retained. A conflicting digest or payment under the same provider event ID is rejected. Retries re-read provider status. A provider outage returns a retryable response with backoff. Three failed delivery attempts isolate the event. A two-minute lease permits recovery of an interrupted worker. Retry depends on provider redelivery or explicit editor replay. There is no hosted worker.
+
+In transaction detail, inspect the delivery status and attempt count. Resolve the connection, refund hold or conflicting provider record first. Editors can replay a verified delivery against its original payment. A replay records the role and outcome and cannot initiate a capture. Check the payment timeline, then run the PAY-05 sync for linked orders. Reader access does not allow replay.

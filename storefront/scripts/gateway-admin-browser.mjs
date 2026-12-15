@@ -42,7 +42,7 @@ try{
   });
  });
  const endpoint=base+'/api/admin/payments/settings';
- for(const suffix of ['export','00000000-0000-4000-8000-000000000000/verify']){
+ for(const suffix of ['export','00000000-0000-4000-8000-000000000000/verify','00000000-0000-4000-8000-000000000000/replay']){
   const r=await fetch(base+'/api/admin/payments/transactions/'+suffix,{method:'POST',headers:{Authorization:'Bearer '+reader},body:'{}'});
   assert.equal(r.status,403);
  }

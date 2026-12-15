@@ -63,8 +63,11 @@ test('PayPal pins sandbox, verifies approval host, order, capture, signature and
  assert.deepEqual(await gateway.inspect(order,true),{capture:'CAPTURE',state:'paid'});
  await assert.rejects(gateway.inspect({...order,amount:500},true));
  assert.equal((await gateway.refund({...order,capture_id:'CAPTURE'})).done,true);
- const h=new Headers({'paypal-cert-url':'https://api.sandbox.paypal.com/v1/notifications/certs/CERT-1'});
+ const h=new Headers({'paypal-transmission-time':new Date().toISOString(),'paypal-cert-url':'https://api.sandbox.paypal.com/v1/notifications/certs/CERT-1'});
  await gateway.verifyPayPal(h,{});
+ const stale=new Headers(h);
+ stale.set('paypal-transmission-time',new Date(Date.now()-360000).toISOString());
+ await assert.rejects(gateway.verifyPayPal(stale,{}));
  check='FAILURE';
  await assert.rejects(gateway.verifyPayPal(h,{}));
 });

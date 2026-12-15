@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {checkoutGateway} from './gateway-config.mjs';
-import {reconcile} from './provider-payments.mjs';
+import {reconcile,processDelivery} from './provider-payments.mjs';
 
 export function filters({query='',provider='',state='',page=1}){
  if(!['','stripe','paypal'].includes(provider)||!['','pending','authorized','canceled','paid','refunding','refunded'].includes(state)||
@@ -40,6 +40,9 @@ export function transactionAdmin(pool,env=process.env,fetchImpl=fetch){
    CASE WHEN $2 THEN p.remote_id END AS reference,
    CASE WHEN $2 THEN p.capture_id END AS capture,
    CASE WHEN $2 THEN p.refund_id END AS refund,
+   coalesce((SELECT json_agg(d ORDER BY d.id DESC) FROM
+    (SELECT id::text,status,attempts,retry_at,updated_at FROM public.sandbox_webhook_inbox
+     WHERE payment_id=p.id ORDER BY id DESC) d),'[]') AS deliveries,
    coalesce((SELECT json_agg(e ORDER BY e.seq DESC) FROM
     (SELECT id AS seq,kind,created_at FROM public.sandbox_payment_events WHERE payment_id=p.id) e),'[]') AS history,
    coalesce((SELECT json_agg(event) FROM
@@ -71,5 +74,11 @@ export function transactionAdmin(pool,env=process.env,fetchImpl=fetch){
   await log(null,'export','completed',page.rows.length);
   return data;
  }
- return {list,detail,verify,exportPage};
+ async function replay(id,sequence){
+  if(!enabled||typeof sequence!=='string'||!/^\d{1,18}$/.test(sequence))throw Error('Invalid replay');
+  const {gateway}=await checkoutGateway(pool,env,fetchImpl);
+  await processDelivery(pool,gateway,id,sequence,true);
+  return detail(id,true);
+ }
+ return {list,detail,verify,exportPage,replay};
 }

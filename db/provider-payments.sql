@@ -76,3 +76,15 @@ BEGIN
 END $migration$;
 CREATE INDEX IF NOT EXISTS sandbox_order_rechecks ON sandbox_payments(recheck_at NULLS FIRST,updated_at,id)
  WHERE medusa_order_id IS NOT NULL AND remote_id IS NOT NULL AND refund_hold IS NULL;
+
+CREATE TABLE IF NOT EXISTS sandbox_webhook_inbox (
+ id bigserial PRIMARY KEY,
+ payment_id uuid NOT NULL REFERENCES sandbox_payments(id),
+ delivery text UNIQUE NOT NULL,
+ body_hash text NOT NULL,
+ status text NOT NULL DEFAULT 'ready' CHECK(status IN ('ready','processing','retry','dead','processed')),
+ attempts integer NOT NULL DEFAULT 0,
+ retry_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS webhook_payment_lookup ON sandbox_webhook_inbox(payment_id,id);

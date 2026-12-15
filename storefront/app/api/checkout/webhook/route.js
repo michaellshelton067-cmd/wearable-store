@@ -13,8 +13,9 @@ export async function POST(request){
   }
   const {sandboxPool}=await import('../../../../lib/customer-account.mjs');
   const {gateway,verification}=await checkoutGateway(sandboxPool());
-  await acceptDelivery(sandboxPool(),gateway,provider,request.headers,
-   new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)),verification);
+  const outcome=await acceptDelivery(sandboxPool(),gateway,provider,request.headers,
+   new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(chunks)),verification);
+  if(outcome.retry)return new Response(null,{status:503,headers:{'Retry-After':'60'}});
   return new Response(null,{status:204});
  }catch{return new Response(null,{status:400});}
 }

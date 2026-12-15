@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {verifyStripeSandboxEvent} from './stripe-webhook-verification.mjs';
 
 export function paymentsEnabled(env){
@@ -128,5 +128,56 @@ export async function acceptDelivery(pool,gateway,provider,headers,rawBody,env){
  check(typeof remote==='string'&&typeof event.id==='string'&&event.id.length<=128);
  const row=(await pool.query('SELECT id FROM sandbox_payments WHERE provider=$1 AND remote_id=$2',[provider,remote])).rows[0];
  check(row);
- return reconcile(pool,gateway,row.id,{delivery:provider+':'+event.id});
+ const key=provider+':'+event.id;
+ const hash=createHash('sha256').update(rawBody).digest('hex');
+ const {rows:[item]}=await pool.query(`INSERT INTO sandbox_webhook_inbox(payment_id,delivery,body_hash)
+  VALUES($1,$2,$3) ON CONFLICT(delivery) DO UPDATE SET delivery=excluded.delivery
+  WHERE sandbox_webhook_inbox.payment_id=excluded.payment_id AND sandbox_webhook_inbox.body_hash=excluded.body_hash
+  RETURNING id`,[row.id,key,hash]);
+ check(item);
+ return processDelivery(pool,gateway,row.id,item.id);
+}
+
+// Only verified, payment-bound deliveries reach this queue. Retries read the
+// provider's current state and cannot submit captures or initiate refunds.
+export async function processDelivery(pool,gateway,id,sequence,editor=false){
+ const claim=await locked(pool,id,async(c,row)=>{
+  const item=(await c.query('SELECT * FROM sandbox_webhook_inbox WHERE payment_id=$1 AND id=$2 FOR UPDATE',[id,sequence])).rows[0];
+  check(item&&item.delivery.startsWith(row.provider+':'));
+  if(item.status==='processed')return null;
+  if(item.status==='processing'&&item.retry_at>Date.now())return {busy:true};
+  if(!editor){
+   if(item.status==='dead')return {dead:true};
+   if(item.retry_at>Date.now())return {busy:true};
+   if(item.attempts>=3){
+    await c.query("UPDATE sandbox_webhook_inbox SET status='dead',updated_at=now() WHERE id=$1",[sequence]);
+    await c.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'webhook.dead')",[id]);
+    return {dead:true};
+   }
+  }else{
+   await c.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'webhook.editor_replay_requested')",[id]);
+  }
+  await c.query(`UPDATE sandbox_webhook_inbox SET status='processing',attempts=attempts+1,
+   retry_at=now()+interval '2 minutes',updated_at=now() WHERE id=$1`,[sequence]);
+  return {delivery:item.delivery,attempt:item.attempts+1};
+ });
+ if(!claim)return {duplicate:true};
+ if(claim.dead)return {dead:true};
+ if(claim.busy)return {duplicate:true,retry:true};
+ let result;
+ try{
+  result=await reconcile(pool,gateway,id,{delivery:claim.delivery});
+ }catch{
+  result=null;
+ }
+ const status=result?'processed':claim.attempt>=3?'dead':'retry';
+ await locked(pool,id,async c=>{
+  const saved=await c.query(`UPDATE sandbox_webhook_inbox SET status=$3,updated_at=now(),
+   retry_at=now()+interval '30 seconds' * attempts WHERE id=$1 AND attempts=$2 AND status='processing'`,
+   [sequence,claim.attempt,status]);
+  if(saved.rowCount&&(editor||!result||claim.attempt>1))
+   await c.query('INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,$2)',
+    [id,'webhook.'+(editor?'editor_replay_':'')+status]);
+ });
+ return result??{retry:status==='retry',dead:status==='dead'};
 }

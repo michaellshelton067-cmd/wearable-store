@@ -138,6 +138,8 @@ export function sandboxGateway(env,fetchImpl=fetch){
    return {id:r.id,done:r.status==='COMPLETED'};
   },
   async verifyPayPal(headers,event){
+   const sent=Date.parse(headers.get('paypal-transmission-time'));
+   requireMatch(Number.isFinite(sent)&&Math.abs(Date.now()-sent)<=300000);
    const cert=headers.get('paypal-cert-url');
    requireMatch(valid(env.PAYPAL_SANDBOX_WEBHOOK_ID)&&/^https:\/\/api(?:-m)?\.sandbox\.paypal\.com\/v1\/notifications\/certs\/[\w-]+$/.test(cert));
    const check=await pp('/v1/notifications/verify-webhook-signature',{
