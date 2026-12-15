@@ -25,6 +25,24 @@ try{
  const sf=start('storefront',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3180'],{DRAFT_CATALOG_URL:admin+'/api/internal/catalog',PORT:'3180',RAILWAY_PRIVATE_DOMAIN:'storefront.railway.internal'});
  await ready(store+'/api/healthz',sf);
  console.log('Connected storefront health verified');
+ execFileSync(process.execPath,['scripts/migrate-customer-auth.mjs'],{env:{...process.env,CUSTOMER_DATABASE_URL:db('wearable_catalog')},stdio:'inherit'});
+ const {default:pgAuth}=await import('pg');
+ const {customerSessionRepository}=await import('../src/customer-session-repository.mjs');
+ const {newCustomerSession,authenticateCustomerSession}=await import('../src/customer-session.mjs');
+ const {customerLoginLimiter}=await import('../src/customer-login-limiter.mjs');
+ const authPool=new pgAuth.Pool({connectionString:db('wearable_catalog')});
+ try{
+ const sessions=customerSessionRepository(authPool),{token,record}=newCustomerSession({customerId:'ci-auth-fixture'});
+ await sessions.saveSession(record);
+ assert.equal((await authenticateCustomerSession({token},sessions)).customerId,'ci-auth-fixture');
+ await sessions.revokeSession(record.tokenHash);
+ await assert.rejects(()=>authenticateCustomerSession({token},sessions));
+ const limiter=customerLoginLimiter(authPool);
+ const attempts=await Promise.all(Array.from({length:8},()=>limiter.allow('ci-auth-fixture@example.invalid')));
+ assert.equal(attempts.filter(Boolean).length,5);
+ }finally{await authPool.end();}
+ assert.equal((await fetch(store+'/api/account/login',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503);
+ console.log('Persistent sessions, revocation, concurrent rate limits and disabled login verified');
  const w=await json(admin+'/api/admin/workspace',{headers:auth});
  assert.ok(w.integrations.some(x=>x.name==='Medusa'&&x.runtime_verified&&x.matched_variants===48&&x.reconciled));
  assert.ok(w.integrations.some(x=>x.name==='Payload CMS'&&x.runtime_verified&&x.editorial_records===1));
