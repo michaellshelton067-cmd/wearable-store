@@ -2,11 +2,47 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
 import pg from 'pg';
 import {initializeDraftSchema,transaction} from '../src/postgres-drafts.mjs';
-import {bindOrder,syncCapture,recheckOrders} from '../src/order-payment.mjs';
+import {bindOrder,syncCapture,recheckOrders,settleOrder} from '../src/order-payment.mjs';
 import {beginPayment,refundPayment,reconcile} from '../src/provider-payments.mjs';
 import {chooseManual,manualSettings,saveManual} from '../src/manual-methods.mjs';
+
+test('abrupt worker exit disconnects the catalog transaction and a new worker reuses the committed receipt',async()=>{
+ const url=new URL(process.env.GATEWAY_TEST_URL);
+ assert.equal(url.hostname,'127.0.0.1');assert.equal(url.pathname,'/wearable_gateway_ci');
+ const schema='restart_'+randomUUID().replaceAll('-','');
+ const id=randomUUID();
+ const pool=new pg.Pool({connectionString:url.href,options:'-c search_path='+schema});
+ try{
+  await pool.query('CREATE SCHEMA '+schema);
+  await pool.query(await readFile(new URL('../db/provider-payments.sql',import.meta.url),'utf8'));
+  await pool.query('CREATE TABLE receipts(marker text PRIMARY KEY)');
+  await pool.query(`INSERT INTO sandbox_payments(id,customer_id,amount,expires_at,medusa_order_id,order_number,provider,remote_id,state,capture_id)
+   VALUES($1,'owner',1234,now(),'order_restart',11,'stripe','pi_restart','paid','ch_restart')`,[id]);
+  const worker=`
+   import pg from 'pg';
+   import {syncCapture} from './src/order-payment.mjs';
+   const pool=new pg.Pool({connectionString:process.env.GATEWAY_TEST_URL,options:'-c search_path='+process.env.TEST_SCHEMA});
+   await syncCapture(pool,{inspect:async()=>({state:'paid',capture:'ch_restart'})},process.env.TEST_ID,async receipt=>{
+    await pool.query('INSERT INTO receipts VALUES($1) ON CONFLICT DO NOTHING',[receipt.marker]);
+    if(process.env.TEST_INTERRUPT==='yes')process.exit(42);
+   });
+   await pool.end();
+  `;
+  const run=interrupt=>spawnSync(process.execPath,['--input-type=module','-e',worker],{
+   env:{...process.env,TEST_SCHEMA:schema,TEST_ID:id,TEST_INTERRUPT:interrupt},timeout:15000
+  }).status;
+  assert.equal(run('yes'),42);
+  assert.equal((await pool.query('SELECT synced_at FROM sandbox_payments')).rows[0].synced_at,null);
+  assert.equal(run('no'),0);
+  assert.equal((await pool.query('SELECT * FROM receipts')).rowCount,1);
+  assert.equal((await pool.query("SELECT * FROM sandbox_payment_events WHERE kind='medusa.capture_recorded'")).rowCount,1);
+ }finally{
+  try{await pool.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');}finally{await pool.end();}
+ }
+});
 
 test('bounded order rechecks isolate failures, defer retries and never request capture',async()=>{
  const url=new URL(process.env.GATEWAY_TEST_URL);
@@ -80,5 +116,45 @@ test('manual and online paths cannot compete for the same order',async()=>{
   assert.equal(writes,1);
   await assert.rejects(refundPayment(pool,gateway,two.id));
   await transaction(pool,c=>saveManual(c,{revision:settings.revision,methods:initial.methods}));
+ }finally{await pool.end();}
+});
+
+test('authorization recovery, conflicting commands, stale events and refund replay',async()=>{
+ const url=new URL(process.env.GATEWAY_TEST_URL);
+ assert.equal(url.hostname,'127.0.0.1');assert.equal(url.pathname,'/wearable_gateway_ci');
+ const pool=new pg.Pool({connectionString:url.href});
+ try{
+  await pool.query(await readFile(new URL('../db/provider-payments.sql',import.meta.url),'utf8'));
+  for(const action of ['capture','void']){
+   const id=randomUUID(),delivery='stripe:'+id;
+   await pool.query(`INSERT INTO sandbox_payments(id,customer_id,amount,expires_at,medusa_order_id,order_number,provider,remote_id,state,manual_capture)
+    VALUES($1,'owner',1234,now(),$2,11,'stripe',$3,'pending',true)`,[id,'order_'+id,'pi_'+id]);
+   const phases=[];
+   const apply=async receipt=>{phases.push(receipt.phase)};
+   let remote={state:'authorized'},writes=0;
+   const gateway={inspect:async()=>remote,settle:async(row,op)=>{
+    assert.equal(op,action);
+    writes++;
+    remote=op==='capture'?{state:'paid',capture:'ch_'+id}:{state:'canceled'};
+    throw Error('lost response');
+   }};
+   await Promise.all([reconcile(pool,gateway,id,{delivery}),reconcile(pool,gateway,id,{delivery})]);
+   await Promise.all([syncCapture(pool,gateway,id,apply),syncCapture(pool,gateway,id,apply)]);
+   assert.deepEqual(phases,['authorization']);
+   await assert.rejects(settleOrder(pool,gateway,id,action,apply),/lost response/);
+   await assert.rejects(settleOrder(pool,gateway,id,action==='void'?'capture':'void',apply));
+   await Promise.all([settleOrder(pool,gateway,id,action,apply),settleOrder(pool,gateway,id,action,apply)]);
+   assert.equal(writes,1);
+   assert.equal(phases.filter(x=>x===action).length,1);
+   await assert.rejects(reconcile(pool,{inspect:async()=>({state:'authorized'})},id,{delivery:delivery+'late'}));
+   if(action==='void')continue;
+   for(const refunded of [200,1234]){
+    remote={...remote,state:refunded===1234?'refunded':'paid',refunded};
+    await reconcile(pool,gateway,id);
+    await Promise.all([syncCapture(pool,gateway,id,apply),syncCapture(pool,gateway,id,apply)]);
+   }
+   assert.equal(phases.filter(x=>x==='refund').length,2);
+   assert.equal((await pool.query('SELECT native_refunded FROM sandbox_payments WHERE id=$1',[id])).rows[0].native_refunded,1234);
+  }
  }finally{await pool.end();}
 });

@@ -1,6 +1,7 @@
+import {reconcile} from '../src/provider-payments.mjs';
 import pg from 'pg';
 import {checkoutGateway} from '../src/gateway-config.mjs';
-import {orderMode,syncCapture,recheckOrders} from '../src/order-payment.mjs';
+import {orderMode,syncCapture,recheckOrders,settleOrder} from '../src/order-payment.mjs';
 
 export async function runCaptureSync(id,apply){
  const env=process.env;
@@ -10,7 +11,18 @@ export async function runCaptureSync(id,apply){
  const pool=new pg.Pool({connectionString:url.href,max:2,connectionTimeoutMillis:5000});
  try{
   const {gateway}=await checkoutGateway(pool);
+  if(env.SANDBOX_AUTH_ACTION){
+   if(!id||env.SANDBOX_RECHECK_ORDERS==='true')throw Error('Single payment required');
+   return await settleOrder(pool,gateway,id,env.SANDBOX_AUTH_ACTION,apply);
+  }
   if(id===undefined && env.SANDBOX_RECHECK_ORDERS==='true')return await recheckOrders(pool,gateway,apply);
+  const {state}=await reconcile(pool,gateway,id);
+  if(state==='pending')return 'pending';
   return await syncCapture(pool,gateway,id,apply);
+ }catch{
+  if(id)await pool.query(`INSERT INTO sandbox_payment_events(payment_id,kind)
+   SELECT id,'medusa.verify_provider_and_order' FROM sandbox_payments
+   WHERE id=$1 AND medusa_order_id IS NOT NULL`,[id]).catch(()=>{});
+  throw Error('Reconciliation incomplete. Check the payment timeline and compare provider and Medusa records before retrying.');
  }finally{await pool.end();}
 }

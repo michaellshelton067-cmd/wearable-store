@@ -41,7 +41,7 @@ export async function beginPayment(pool,gateway,{id,customerId,provider,origin})
   await gateway.assertCurrent?.(c);
   check(row.customer_id===customerId&&row.expires_at>Date.now()&&(!row.provider||row.provider===provider));
   if(!row.provider){
-   await c.query('UPDATE sandbox_payments SET provider=$2 WHERE id=$1',[id,provider]);
+   await c.query('UPDATE sandbox_payments SET provider=$2,manual_capture=$3 WHERE id=$1',[id,provider,!!(row.medusa_order_id&&provider==='stripe'&&gateway.manualCapture)]);
    await record(c,row,'pending');
   }
  });
@@ -70,7 +70,15 @@ export function reconcile(pool,gateway,id,{customerId,capture=false,delivery}={}
   if(row.capture_id)check(remote.capture===row.capture_id);
   if(remote.capture&&!row.capture_id)await c.query('UPDATE sandbox_payments SET capture_id=$2 WHERE id=$1',[id,remote.capture]);
   if(row.state==='refunding'&&remote.state==='paid')return {state:row.state};
-  check(row.state==='pending'||remote.state===row.state||remote.state==='refunded');
+  check(row.state==='pending'||remote.state===row.state||
+   (row.state==='authorized'&&['paid','canceled','refunded'].includes(remote.state))||
+   (remote.state==='refunded'&&['paid','refunding'].includes(row.state)));
+  const refunded=remote.state==='refunded'?row.amount:remote.refunded;
+  if(row.medusa_order_id&&refunded!==undefined&&refunded!==row.refunded_minor){
+   check(remote.capture&&Number.isSafeInteger(refunded)&&refunded>row.refunded_minor&&refunded<=row.amount);
+   await c.query('UPDATE sandbox_payments SET refunded_minor=$2,updated_at=now() WHERE id=$1',[id,refunded]);
+   await c.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'provider.refund_verified')",[id]);
+  }
   if(remote.state===row.state&&!delivery)return {state:row.state};
   return record(c,row,remote.state,delivery);
  });

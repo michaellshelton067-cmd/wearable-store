@@ -50,7 +50,7 @@ export function sandboxGateway(env,fetchImpl=fetch){
    if(row.provider==='stripe'){
     requireMatch(methods.includes('stripe'));
     const intent=row.remote_id?await st('/payment_intents/'+row.remote_id):await stripeSandbox({secretKey:key,fetchImpl}).createIntent({
-     amountCents:row.amount,idempotencyKey:createHash('sha256').update(row.id).digest('hex')});
+     amountCents:row.amount,manual:row.manual_capture,idempotencyKey:createHash('sha256').update(row.id).digest('hex')});
     if(row.remote_id)checkIntent(intent,row);
     const clientSecret=intent.clientSecret??intent.client_secret;
     requireMatch(valid(intent.id)&&typeof clientSecret==='string'&&clientSecret.startsWith(intent.id+'_secret_'));
@@ -68,14 +68,28 @@ export function sandboxGateway(env,fetchImpl=fetch){
    requireMatch(url.origin==='https://www.sandbox.paypal.com'&&!url.username&&!url.password);
    return {remote:order.id,approval:url.href};
   },
+  async settle(row,action){
+   requireMatch(row.provider==='stripe'&&row.medusa_order_id&&valid(row.remote_id)&&['capture','void'].includes(action));
+   const path='/payment_intents/'+row.remote_id+'/'+(action==='capture'?'capture':'cancel');
+   checkIntent(await st(path,action==='capture'?{amount_to_capture:String(row.amount)}:{},action+'-'+row.id),row);
+  },
   async inspect(row,capture=false){
    requireMatch(valid(row.remote_id));
    if(row.provider==='stripe'){
     const intent=await st('/payment_intents/'+row.remote_id+'?expand[]=latest_charge');
     checkIntent(intent,row);
+    if(row.medusa_order_id&&intent.status==='canceled')return {state:'canceled'};
+    if(row.medusa_order_id&&intent.status==='requires_capture'){
+     requireMatch(row.manual_capture&&intent.capture_method==='manual'&&intent.amount_capturable===row.amount&&intent.amount_received===0);
+     return {state:'authorized'};
+    }
     if(intent.status!=='succeeded')return {state:'pending'};
     const charge=intent.latest_charge;
     requireMatch(intent.amount_received===row.amount&&charge?.livemode===false&&valid(charge.id)&&charge.captured===true&&charge.amount_captured===row.amount);
+    if(row.medusa_order_id){
+     requireMatch(Number.isSafeInteger(charge.amount_refunded)&&charge.amount_refunded>=row.refunded_minor&&charge.amount_refunded<=row.amount);
+     return {state:charge.amount_refunded===row.amount?'refunded':'paid',capture:charge.id,refunded:charge.amount_refunded};
+    }
     requireMatch([row.refunded_minor??0,row.amount].includes(charge.amount_refunded));
     return {state:charge.amount_refunded===row.amount?'refunded':'paid',capture:charge.id};
    }
@@ -86,11 +100,27 @@ export function sandboxGateway(env,fetchImpl=fetch){
     order=await pp(path+'/capture',{},'capture-'+row.id.replaceAll('-','').slice(0,28));
     checkOrder(order,row);
    }
+   if(row.medusa_order_id&&order.status==='VOIDED')return {state:'canceled'};
    if(order.status!=='COMPLETED')return {state:'pending'};
    const captures=order.purchase_units[0].payments?.captures;
    const item=captures?.[0];
    requireMatch(captures?.length===1&&valid(item.id)&&usd(item.amount,row));
    if(item.status==='PENDING')return {state:'pending'};
+   if(row.medusa_order_id&&item.status==='PARTIALLY_REFUNDED'){
+    const refunds=order.purchase_units[0].payments.refunds;
+    if(Array.isArray(refunds)&&refunds.length){
+     const ids=new Set();
+     let refunded=0;
+     for(const refund of refunds){
+      requireMatch(valid(refund.id)&&!ids.has(refund.id)&&refund.status==='COMPLETED'&&
+       refund.amount?.currency_code==='USD'&&/^[0-9]+\.\d{2}$/.test(refund.amount.value));
+      ids.add(refund.id);
+      refunded+=Math.round(Number(refund.amount.value)*100);
+     }
+     requireMatch(refunded>0&&refunded>=row.refunded_minor&&refunded<row.amount);
+     return {state:'paid',capture:item.id,refunded};
+    }
+   }
    requireMatch(item.status==='REFUNDED'||item.status===(row.refunded_minor?'PARTIALLY_REFUNDED':'COMPLETED'));
    return {state:item.status==='REFUNDED'?'refunded':'paid',capture:item.id};
   },

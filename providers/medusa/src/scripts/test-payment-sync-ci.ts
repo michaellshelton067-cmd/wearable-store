@@ -27,12 +27,18 @@ export default async function({container}:ExecArgs){
    items:[{title:'Synthetic settlement fixture',quantity:1,unit_price:12.34}]
   }})
   const fixture={id:order.id,number:order.display_id,currency:'usd',total:12.34,status:'pending',payment:'not_paid',fulfillment:'not_fulfilled'}
-  const gateway={methods:['stripe'],start:async()=>({remote:'pi_'+run}),inspect:async()=>({state:'paid',capture:'ch_'+run})}
+  let observed:{state:string,capture?:string,refunded?:number}={state:'authorized'}
+  const gateway={methods:['stripe'],manualCapture:true,start:async()=>({remote:'pi_'+run}),inspect:async()=>observed}
   const [one,two]=await Promise.all([bindOrder(pool,customer.id,fixture,gateway),bindOrder(pool,customer.id,fixture,gateway)])
   assert.equal(one.id,two.id)
   await beginPayment(pool,gateway,{id:one.id,customerId:customer.id,provider:'stripe'})
   const apply=applyReceipt(container)
   await assert.rejects(syncCapture(pool,gateway,one.id,apply),/eligible/)
+  const receipt={orderId:order.id,customerId:customer.id,number:order.display_id,amount:1234,currency:'usd',marker:'sandbox_'+one.id,phase:'authorization',previous:0,refunded:0}
+  await reconcile(pool,gateway,one.id)
+  await syncCapture(pool,gateway,one.id,apply)
+  await apply(receipt)
+  observed={state:'paid',capture:'ch_'+run}
   await reconcile(pool,gateway,one.id)
   await assert.rejects(syncCapture(pool,{...gateway,inspect:async()=>({state:'pending'})},one.id,apply),/mismatch/)
   await assert.rejects(syncCapture(pool,gateway,one.id,async(receipt:Parameters<typeof apply>[0])=>{
@@ -41,6 +47,39 @@ export default async function({container}:ExecArgs){
   }),/lost acknowledgement/)
   const outcomes=await Promise.all([syncCapture(pool,gateway,one.id,apply),syncCapture(pool,gateway,one.id,apply)])
   assert.deepEqual(outcomes.sort(),['duplicate','synchronized'])
+  for(const [previous,refunded] of [[0,234],[234,1234]]){
+   const refund={...receipt,phase:'refund',previous,refunded}
+   observed={...observed,state:refunded===1234?'refunded':'paid',refunded}
+   await reconcile(pool,gateway,one.id)
+   await assert.rejects(syncCapture(pool,gateway,one.id,async(value:typeof refund)=>{
+    await apply(value)
+    throw Error('Synthetic lost refund acknowledgement')
+   }),/lost refund acknowledgement/)
+   assert.equal(await syncCapture(pool,gateway,one.id,apply),'synchronized')
+   await apply(refund)
+  }
+  const {result:voidOrders}=await createOrderWorkflow(container).run({input:{
+   region_id:region.id,sales_channel_id:channel.id,customer_id:customer.id,currency_code:'usd',status:'pending',
+   items:[{title:'Synthetic void fixture',quantity:1,unit_price:12.34}]
+  }})
+  const second={...receipt,orderId:voidOrders.id,number:voidOrders.display_id,marker:'sandbox_'+randomUUID()}
+  await apply(second)
+  await apply({...second,phase:'void'})
+  await apply({...second,phase:'void'})
+  await assert.rejects(apply({...second,phase:'capture'}))
+  const {result:late}=await createOrderWorkflow(container).run({input:{
+   region_id:region.id,sales_channel_id:channel.id,customer_id:customer.id,currency_code:'usd',status:'pending',
+   items:[{title:'Late refund fixture',quantity:1,unit_price:12.34}]
+  }})
+  const lateGateway={...gateway,start:async()=>({remote:'pi_late_'+run}),
+   inspect:async()=>({state:'refunded',capture:'ch_late_'+run,refunded:1234})}
+  const latePayment=await bindOrder(pool,customer.id,{...fixture,id:late.id,number:late.display_id},lateGateway)
+  await beginPayment(pool,lateGateway,{id:latePayment.id,customerId:customer.id,provider:'stripe'})
+  await reconcile(pool,lateGateway,latePayment.id)
+  assert.equal(await syncCapture(pool,lateGateway,latePayment.id,apply),'synchronized')
+  assert.equal(await syncCapture(pool,lateGateway,latePayment.id,apply),'duplicate')
+  console.log('Verified refund arriving before capture notification')
+  console.log('Verified authorization, partial and full refunds, void and replay')
   console.log('Verified single native Medusa capture and no fulfillment after synthetic provider evidence, lost acknowledgement and replay')
  }finally{await pool.end()}
 }

@@ -57,3 +57,22 @@ CREATE INDEX IF NOT EXISTS sandbox_capture_backlog ON sandbox_payments(recheck_a
  WHERE medusa_order_id IS NOT NULL AND synced_at IS NULL AND state IN ('pending','paid');
 ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'usd' CHECK(currency='usd');
 CREATE UNIQUE INDEX IF NOT EXISTS sandbox_single_order_attempt ON sandbox_payments(medusa_order_id) WHERE medusa_order_id IS NOT NULL;
+
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS manual_capture boolean NOT NULL DEFAULT false;
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS authorized_at timestamptz;
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS voided_at timestamptz;
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS command text CHECK(command IN ('capture','void'));
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS command_at timestamptz;
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS native_refunded integer NOT NULL DEFAULT 0
+ CHECK(native_refunded BETWEEN 0 AND amount);
+DO $migration$
+BEGIN
+ IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='sandbox_payments'::regclass
+   AND conname='sandbox_payments_state_check' AND pg_get_constraintdef(oid) LIKE '%authorized%') THEN
+  ALTER TABLE sandbox_payments DROP CONSTRAINT IF EXISTS sandbox_payments_state_check;
+  ALTER TABLE sandbox_payments ADD CONSTRAINT sandbox_payments_state_check
+   CHECK(state IN ('quoted','pending','authorized','canceled','paid','refunding','refunded'));
+ END IF;
+END $migration$;
+CREATE INDEX IF NOT EXISTS sandbox_order_rechecks ON sandbox_payments(recheck_at NULLS FIRST,updated_at,id)
+ WHERE medusa_order_id IS NOT NULL AND remote_id IS NOT NULL AND refund_hold IS NULL;

@@ -68,3 +68,42 @@ test('PayPal pins sandbox, verifies approval host, order, capture, signature and
  check='FAILURE';
  await assert.rejects(gateway.verifyPayPal(h,{}));
 });
+
+test('manual Stripe intent requires full authorization and separate idempotent capture or void',async()=>{
+ const calls=[];
+ const base={id:'pi_hold',livemode:false,currency:'usd',amount:1234,client_secret:'pi_hold_secret_fixture'};
+ let result={...base,status:'requires_capture',capture_method:'manual',amount_capturable:1234,amount_received:0};
+ const gateway=sandboxGateway(env,async(url,options)=>{
+  calls.push({url,...options});
+  return Response.json(result);
+ });
+ const linked={...row,medusa_order_id:'order_fixture',manual_capture:true};
+ const {remote}=await gateway.start(linked);
+ assert.equal(calls[0].body.get('capture_method'),'manual');
+ const p={...linked,remote_id:remote};
+ assert.deepEqual(await gateway.inspect(p),{state:'authorized'});
+ result.amount_capturable=1200;
+ await assert.rejects(gateway.inspect(p));
+ result.amount_capturable=1234;
+ await gateway.settle(p,'capture');
+ await gateway.settle(p,'capture');
+ assert.equal(calls.at(-1).headers['Idempotency-Key'],calls.at(-2).headers['Idempotency-Key']);
+ assert.equal(calls.at(-1).body.get('amount_to_capture'),'1234');
+ await gateway.settle(p,'void');
+ assert.ok(calls.at(-1).url.endsWith('/cancel'));
+ result={...base,status:'canceled'};
+ assert.deepEqual(await gateway.inspect(p),{state:'canceled'});
+});
+
+test('a linked PayPal refund snapshot requires distinct completed USD refunds and cannot regress',async()=>{
+ const amount={currency_code:'USD',value:'12.34'};
+ const refunds=[{id:'R1',status:'COMPLETED',amount:{currency_code:'USD',value:'2.34'}}];
+ const unit={reference_id:row.id,amount,payments:{captures:[{id:'C1',status:'PARTIALLY_REFUNDED',amount}],refunds}};
+ const gateway=sandboxGateway(env,async url=>Response.json(url.endsWith('/token')?{access_token:'fixture'}:
+  {id:'P1',status:'COMPLETED',purchase_units:[unit]}));
+ const linked={...row,provider:'paypal',medusa_order_id:'order_demo',remote_id:'P1',refunded_minor:0};
+ assert.deepEqual(await gateway.inspect(linked),{state:'paid',capture:'C1',refunded:234});
+ await assert.rejects(gateway.inspect({...linked,refunded_minor:400}));
+ refunds.push(refunds[0]);
+ await assert.rejects(gateway.inspect(linked));
+});

@@ -7,6 +7,7 @@ import {transaction,initializeDraftSchema} from '../src/postgres-drafts.mjs';
 import {paymentAdmin} from '../src/payment-admin.mjs';
 import {refundAdmin} from '../src/refund-admin.mjs';
 import {refundPayment} from '../src/provider-payments.mjs';
+import {syncCapture} from '../src/order-payment.mjs';
 
 test('dual control, remaining balance, idempotent partial refunds and uncertain provider recovery',async()=>{
  const url=new URL(process.env.GATEWAY_TEST_URL);
@@ -70,5 +71,25 @@ test('dual control, remaining balance, idempotent partial refunds and uncertain 
   assert.deepEqual(p,{state:'refunded',refunded_minor:1000});
   assert.equal(calls.length,3);
   assert.equal((await pool.query('SELECT actor FROM sandbox_refund_audit WHERE refund_id=$1 AND action=$2',[requestId,'uncertain'])).rows[0].actor,'reviewer');
+  const linked=randomUUID(),operation=randomUUID();
+  await pool.query(`INSERT INTO sandbox_payments(id,customer_id,amount,expires_at,provider,remote_id,capture_id,state,medusa_order_id,order_number)
+   VALUES($1,'owner',1000,now(),'stripe',$2,$3,'paid',$4,42)`,[linked,'pi_'+linked,'ch_'+linked,'order_'+linked]);
+  const managed=refundAdmin(pool,transaction,env,async(url,opts)=>{
+   assert.equal(url,'https://api.stripe.com/v1/refunds');
+   assert.equal(opts.body.get('payment_intent'),'pi_'+linked);
+   return Response.json({id:'re_'+linked,payment_intent:'pi_'+linked,amount:400,currency:'usd',status:'succeeded'});
+  });
+  const start=()=>managed.change(linked,{...request,requestId:operation});
+  await assert.rejects(start());
+  const gateway={inspect:async row=>({state:'paid',capture:row.capture_id,refunded:row.refunded_minor})};
+  const phases=[];
+  const apply=async receipt=>{phases.push(receipt.phase)};
+  await syncCapture(pool,gateway,linked,apply);
+  await start();
+  await managed.change(linked,{...approve,requestId:operation});
+  assert.equal((await managed.overview(linked)).remaining,0);
+  await syncCapture(pool,gateway,linked,apply);
+  assert.equal((await managed.overview(linked)).remaining,600);
+  assert.deepEqual(phases,['capture','refund']);
  }finally{await pool.end();}
 });

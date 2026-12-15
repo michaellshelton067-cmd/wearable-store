@@ -10,21 +10,25 @@ export async function recheckOrders(pool,gateway,apply){
  while(seen.length<10){
   const {rows:[row]}=await pool.query(`WITH candidate AS (
    SELECT id FROM sandbox_payments
-   WHERE medusa_order_id IS NOT NULL AND synced_at IS NULL AND remote_id IS NOT NULL
-    AND state IN ('pending','paid') AND refund_hold IS NULL AND refunded_minor=0
+   WHERE medusa_order_id IS NOT NULL AND remote_id IS NOT NULL AND refund_hold IS NULL
+    AND (state IN ('pending','authorized') OR (state='canceled' AND voided_at IS NULL)
+      OR state='paid' OR refunded_minor>native_refunded)
     AND (recheck_at IS NULL OR recheck_at<=now()) AND id<>ALL($1::uuid[])
    ORDER BY recheck_at NULLS FIRST,updated_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
   ) UPDATE sandbox_payments p SET recheck_at=now()+interval '5 minutes'
    FROM candidate WHERE p.id=candidate.id RETURNING p.id,p.state`,[seen]);
   if(!row)break;
   seen.push(row.id);
+  let stage='provider';
   try{
-   const state=row.state==='pending'?(await reconcile(pool,gateway,row.id)).state:row.state;
+   const state=['pending','authorized','paid'].includes(row.state)?(await reconcile(pool,gateway,row.id)).state:row.state;
    if(state==='pending'){counts.pending++;continue;}
-   if(state!=='paid')throw Error('Review required');
+   if(!['authorized','paid','refunded','canceled'].includes(state))throw Error('Review required');
+   stage='native';
    counts[await syncCapture(pool,gateway,row.id,apply)]++;
   }catch{
-   await pool.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'medusa.recheck_review')",[row.id]);
+   await pool.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,$2),($1,'medusa.recheck_review')",
+    [row.id,stage==='provider'?'provider.verify_before_retry':'medusa.compare_receipt_before_retry']);
    counts.review++;
   }
  }
@@ -69,16 +73,64 @@ export async function syncCapture(pool,gateway,id,apply){
  try{
   await c.query('BEGIN');
   const row=(await c.query('SELECT * FROM sandbox_payments WHERE id=$1 FOR UPDATE',[id])).rows[0];
-  if(!row?.medusa_order_id||row.state!=='paid'||!row.capture_id||row.refund_hold||row.refunded_minor||row.currency!=='usd')
+  if(!row?.medusa_order_id||!['authorized','canceled','paid','refunded'].includes(row.state)||row.refund_hold||row.currency!=='usd')
    throw Error('No eligible capture');
-  if(row.synced_at){await c.query('COMMIT');return 'duplicate';}
+  const refund=row.refunded_minor>row.native_refunded;
+  const phase=refund?'refund':row.state==='paid'?'capture':row.state==='authorized'?'authorization':'void';
+  if((!refund&&row.synced_at)||(phase==='authorization'&&row.authorized_at)||(phase==='void'&&row.voided_at)){await c.query('COMMIT');return 'duplicate';}
   const observed=await gateway.inspect(row);
-  if(observed.state!=='paid'||observed.capture!==row.capture_id)throw Error('Capture mismatch');
-  await apply({orderId:row.medusa_order_id,number:Number(row.order_number),customerId:row.customer_id,
+  if(observed.state!==row.state||(['capture','refund'].includes(phase)&&(!row.capture_id||observed.capture!==row.capture_id))||
+    (observed.refunded!==undefined&&observed.refunded!==row.refunded_minor))throw Error('Capture mismatch');
+  await apply({phase,recoverCapture:refund&&!row.synced_at,previous:row.native_refunded,refunded:row.refunded_minor,orderId:row.medusa_order_id,number:Number(row.order_number),customerId:row.customer_id,
    currency:row.currency,amount:row.amount,marker:'sandbox_'+row.id});
-  await c.query("UPDATE sandbox_payments SET synced_at=now(),updated_at=now() WHERE id=$1",[id]);
-  await c.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'medusa.capture_recorded')",[id]);
+  await c.query(`UPDATE sandbox_payments SET updated_at=now(),native_refunded=refunded_minor,
+   synced_at=CASE WHEN $2 IN ('capture','refund') THEN coalesce(synced_at,now()) ELSE synced_at END,
+   authorized_at=CASE WHEN $2='authorization' THEN now() ELSE authorized_at END,
+   voided_at=CASE WHEN $2='void' THEN now() ELSE voided_at END WHERE id=$1`,[id,phase]);
+  if(refund&&!row.synced_at)await c.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'medusa.capture_recovered')",[id]);
+  await c.query('INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,$2)',[id,'medusa.'+phase+'_recorded']);
   await c.query('COMMIT');
   return 'synchronized';
  }catch(error){await c.query('ROLLBACK');throw error;}finally{c.release();}
+}
+
+// Explicit local operator action. Persist the choice before any provider write.
+// An uncertain attempt may only be replayed with the same provider key.
+export async function settleOrder(pool,gateway,id,action,apply){
+ if(!['capture','void'].includes(action))throw Error('Unknown operation');
+ const c=await pool.connect();
+ let reserved=false;
+ try{
+  await c.query('BEGIN');
+  const {rows:[row]}=await c.query('SELECT * FROM sandbox_payments WHERE id=$1 FOR UPDATE',[id]);
+  if(!row?.medusa_order_id||row.provider!=='stripe'||!row.manual_capture||!row.authorized_at||
+   row.refund_hold||row.refunded_minor||(row.command&&row.command!==action))throw Error('Authorization required');
+  if(!row.command){
+   if(row.state!=='authorized')throw Error('Authorization unavailable');
+   await c.query('UPDATE sandbox_payments SET command=$2,command_at=now() WHERE id=$1',[id,action]);
+   await c.query('INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,$2)',[id,'operator.'+action+'_requested']);
+  }
+  await c.query('COMMIT');
+  reserved=true;
+  await c.query('BEGIN');
+  const current=(await c.query('SELECT * FROM sandbox_payments WHERE id=$1 FOR UPDATE',[id])).rows[0];
+  if(current.state==='authorized'&&(await gateway.inspect(current)).state==='authorized'){
+   if(Date.now()-current.command_at.getTime()>1800000)throw Error('Review provider before retry');
+   if(action==='capture')await apply({phase:'authorization',orderId:current.medusa_order_id,number:Number(current.order_number),
+    customerId:current.customer_id,currency:current.currency,amount:current.amount,marker:'sandbox_'+id});
+   await gateway.settle(current,action);
+   await c.query('INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,$2)',[id,'provider.'+action+'_submitted']);
+  }
+  await c.query('COMMIT');
+ }catch(error){
+  await c.query('ROLLBACK');
+  if(reserved)await c.query('INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,$2)',
+   [id,'provider.'+action+'_uncertain']);
+  throw error;
+ }finally{c.release();}
+ const {state}=await reconcile(pool,gateway,id);
+ if(state==='authorized')return 'pending';
+ const result=await syncCapture(pool,gateway,id,apply);
+ if(state!==(action==='capture'?'paid':'canceled'))throw Error('Conflicting provider outcome');
+ return result;
 }

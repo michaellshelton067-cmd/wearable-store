@@ -72,7 +72,7 @@ export function SandboxPayment({payment,returning}){
   setBusy(true);
   try{
    const result=await request(id,action);
-   setComplete(['paid','refunding','refunded'].includes(result.state));
+   setComplete(['authorized','canceled','paid','refunding','refunded'].includes(result.state));
    setMessage('Sandbox payment status: '+result.state+'. No fulfillment requested.');
   }catch{setMessage('Status unavailable. Check your session and retry before starting another test.');}
   finally{setBusy(false);}

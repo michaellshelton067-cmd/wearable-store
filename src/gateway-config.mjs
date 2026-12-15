@@ -112,6 +112,7 @@ export async function checkoutGateway(pool,env=process.env,fetchImpl=fetch){
  const gateway=sandboxGateway(secrets,fetchImpl);
  if(!available.every(p=>gateway.methods.includes(p)))throw Error('Invalid credentials');
  // Disabled providers remain usable for inspection, callbacks and refunds only.
+ gateway.manualCapture=env.ORDER_STRIPE_MANUAL_CAPTURE==='true';
  gateway.methods=available;
  gateway.display=display;
  gateway.revision=revision;

@@ -3,7 +3,7 @@ import {checkoutGateway} from './gateway-config.mjs';
 import {reconcile} from './provider-payments.mjs';
 
 export function filters({query='',provider='',state='',page=1}){
- if(!['','stripe','paypal'].includes(provider)||!['','pending','paid','refunding','refunded'].includes(state)||
+ if(!['','stripe','paypal'].includes(provider)||!['','pending','authorized','canceled','paid','refunding','refunded'].includes(state)||
   !Number.isInteger(page)||page<1||page>100000||typeof query!=='string'||!/^[a-zA-Z0-9_-]{0,128}$/.test(query))
   throw Error('Invalid transaction filters');
  return [query.toLowerCase(),provider,state,(page-1)*25];
@@ -36,7 +36,7 @@ export function transactionAdmin(pool,env=process.env,fetchImpl=fetch){
   return {...result.rows[0],snapshot,page:input.page||1,canExport:editor&&canExport};
  }
  async function detail(id,editor){
-  const result=await pool.query(`SELECT p.id,p.provider,p.state,p.amount,p.updated_at,p.expires_at,p.order_number,p.synced_at,
+  const result=await pool.query(`SELECT p.id,p.provider,p.state,p.amount,p.updated_at,p.expires_at,p.order_number,p.synced_at,p.authorized_at,p.voided_at,p.native_refunded,p.refunded_minor,p.command,p.command_at,p.recheck_at,
    CASE WHEN $2 THEN p.remote_id END AS reference,
    CASE WHEN $2 THEN p.capture_id END AS capture,
    CASE WHEN $2 THEN p.refund_id END AS refund,
