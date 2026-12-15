@@ -57,12 +57,14 @@ try{
  assert.equal(deniedEdit.status,401);
  await verifyBrand(cms,store);
  const anonymous=await fetch(cms+'/api/seo-pages');assert.ok([401,403].includes(anonymous.status));
+ await json(admin+'/api/admin/media/gold',{method:'PATCH',headers:auth,body:JSON.stringify({revision:0,view:'overhead',alt:'Gold overhead fixture',caption:'Fixture caption'})});
  const pages=await json(admin+'/api/admin/editorial',{headers:auth});
  const gold=pages.find(p=>p.page_id==='gold');assert.ok(gold);
  await json(admin+'/api/admin/editorial/gold',{method:'PATCH',headers:auth,body:JSON.stringify({revision:gold.revision,title:'Integration fixture title',description:'Integration fixture description',keyword:'',review_note:'Integration fixture review'})});
  const plan=await json(admin+'/api/admin/editorial/sync-preview',{headers:auth});
  assert.equal(plan.unchanged.length,1);assert.equal(plan.creates.length,0);assert.equal(plan.blocked.length,5);
  const rendered=await fetch(store+'/oura-ring-5/gold');assert.equal(rendered.status,200);assert.match(rendered.headers.get('x-robots-tag')||'',/noindex/);const html=await rendered.text();assert.ok(html.includes('Integration fixture title'));assert.ok(!html.includes('Integration fixture review'));
+ assert.ok(html.includes('aria-label="Gold overhead fixture"'));assert.ok(html.includes('<figcaption>Fixture caption</figcaption>'));
  const variants=await json(admin+'/api/admin/catalog',{headers:auth});const variant=variants.rows.find(v=>v.sku==='OR5-GOLD-6');assert.ok(variant);
  await json(admin+'/api/admin/variants/OR5-GOLD-6',{method:'PATCH',headers:auth,body:JSON.stringify({revision:variant.revision,retail_price_cents:12345,source_note:'Disposable CI price fixture'})});
  const pricedPage=await fetch(store+'/oura-ring-5/gold');

@@ -11,7 +11,12 @@ for(const k of moneyFields){const l=node('label',k.replace('_cents','').replaceA
 $('calc').onsubmit=async e=>{e.preventDefault();try{const d=await api('contribution',{method:'POST',body:JSON.stringify(Object.fromEntries(moneyFields.map(k=>[k,Math.round(Number(e.target.elements[k].value)*100)])))});$('result').textContent=`Contribution: $${fmt(d.contribution_cents)} · Break-even CAC: ${d.break_even_cac_cents===null?'N/A':'$'+fmt(d.break_even_cac_cents)} · Break-even ROAS: ${d.break_even_roas===null?'N/A':d.break_even_roas.toFixed(2)+'x'}`;}catch(e){$('result').textContent=e.message;}};
 let editorialRows=[];const seoForm=$('seo-form');
 function showEditorial(){const r=editorialRows.find(p=>p.page_id===$('seo-page').value);if(!r)return;for(const k of ['title','description','keyword','review_note'])seoForm.elements[k].value=r[k];$('seo-status').textContent='Draft revision '+r.revision+' · '+r.path;}
-async function loadWorkspace(){const [w,p]=await Promise.all([api('workspace'),api('editorial')]);const previous=$('seo-page').value;editorialRows=p;$('seo-page').replaceChildren(...p.map(x=>new Option(x.path,x.page_id)));if(p.some(x=>x.page_id===previous))$('seo-page').value=previous;showEditorial();$('health-summary').textContent=`${w.fields_complete}/${w.total} catalog records have all local fields entered · ${w.editorial_filled}/${w.editorial_count} editorial drafts have title, description and review notes.`;$('integration-status').replaceChildren(...w.integrations.map(i=>node('div',i.name+' · '+({not_connected:'Not connected',connected_read_only:'Connected / read check passed',database_only:'Database verified / runtime not connected',unavailable:'Unavailable'}[i.status]||'Unknown')+(Number.isInteger(i.matched_variants)?' · '+i.matched_variants+'/'+i.expected_variants+' matched variants':'')+(typeof i.reconciled==='boolean'?' · '+(i.reconciled?'Exact draft catalog verified':'Catalog reconciliation incomplete'):'')+(Number.isInteger(i.editorial_records)?' · '+i.editorial_records+' editorial records':''),'event')));}
+async function loadWorkspace(){const [w,p]=await Promise.all([api('workspace'),api('editorial')]);const previous=$('seo-page').value;editorialRows=p;
+ if(!$('media-page').options.length){
+  $('media-page').replaceChildren(...p.map(x=>new Option(x.page_id,x.page_id)));
+  await loadMedia();
+ }
+ $('seo-page').replaceChildren(...p.map(x=>new Option(x.path,x.page_id)));if(p.some(x=>x.page_id===previous))$('seo-page').value=previous;showEditorial();$('health-summary').textContent=`${w.fields_complete}/${w.total} catalog records have all local fields entered · ${w.editorial_filled}/${w.editorial_count} editorial drafts have title, description and review notes.`;$('integration-status').replaceChildren(...w.integrations.map(i=>node('div',i.name+' · '+({not_connected:'Not connected',connected_read_only:'Connected / read check passed',database_only:'Database verified / runtime not connected',unavailable:'Unavailable'}[i.status]||'Unknown')+(Number.isInteger(i.matched_variants)?' · '+i.matched_variants+'/'+i.expected_variants+' matched variants':'')+(typeof i.reconciled==='boolean'?' · '+(i.reconciled?'Exact draft catalog verified':'Catalog reconciliation incomplete'):'')+(Number.isInteger(i.editorial_records)?' · '+i.editorial_records+' editorial records':''),'event')));}
 $('seo-page').onchange=showEditorial;
 seoForm.onsubmit=async e=>{e.preventDefault();const r=editorialRows.find(p=>p.page_id===$('seo-page').value);if(!r)return;const patch={revision:r.revision};for(const k of ['title','description','keyword','review_note'])patch[k]=seoForm.elements[k].value;try{await api('editorial/'+r.page_id,{method:'PATCH',body:JSON.stringify(patch)});await loadWorkspace();$('seo-status').textContent='Editorial draft saved locally.';}catch(e){$('seo-status').textContent=e.message;}};
 
@@ -29,3 +34,49 @@ $('seo-refresh').onclick=async()=>{ $('seo-check-stats').replaceChildren();$('se
 $('schema-preview').onclick=async()=>{const out=$('schema-output');try{const d=await api('seo/structured-data');out.textContent=JSON.stringify(d.data,null,2);out.hidden=false;}catch{out.textContent='Preview unavailable.';out.hidden=false;}};
 
 $('cms-compare').onclick=async()=>{try{const d=await api('editorial/sync-preview');$('cms-compare-status').textContent=d.creates.length+' proposed creates · '+d.unchanged.length+' unchanged · '+d.conflicts.length+' conflicts · '+d.blocked.length+' blocked. No records changed.';}catch{$('cms-compare-status').textContent='Private Payload CMS unavailable; no records changed.';}};
+
+let mediaVersions=[],mediaRequest=0;
+function showVersion(){
+ const record=mediaVersions[$('media-history').selectedIndex];
+ if(!record)return;
+ $('media-view').value=record.view;
+ $('media-alt').value=record.alt;
+ $('media-caption').value=record.caption;
+ $('media-status').textContent='Current revision '+mediaVersions[0].revision;
+}
+async function loadMedia(){
+ const request=++mediaRequest;
+ $('media-fields').disabled=true;
+ $('media-status').textContent='Loading revisions...';
+ try{
+  const {versions,views}=await api('media/'+$('media-page').value);
+  if(request!==mediaRequest)return;
+  mediaVersions=versions;
+  $('media-history').replaceChildren(...versions.map(v=>new Option(
+   v.revision?'Revision '+v.revision+' / '+new Date(v.created_at).toLocaleString():'Original schematic',v.revision)));
+  $('media-view').replaceChildren(...views.map(v=>new Option(v,v)));
+  showVersion();
+  $('media-fields').disabled=false;
+ }catch(error){
+  if(request===mediaRequest)$('media-status').textContent=error.message;
+ }
+}
+$('media-page').onchange=loadMedia;
+$('media-reload').onclick=loadMedia;
+$('media-history').onchange=showVersion;
+$('media-form').onsubmit=async event=>{
+ event.preventDefault();
+ const patch={revision:mediaVersions[0].revision,view:$('media-view').value,
+  alt:$('media-alt').value,caption:$('media-caption').value};
+ $('media-fields').disabled=$('media-page').disabled=$('media-reload').disabled=true;
+ try{
+  await api('media/'+$('media-page').value,{method:'PATCH',body:JSON.stringify(patch)});
+  await loadMedia();
+  if(!$('media-fields').disabled)$('media-status').textContent='Saved revision '+mediaVersions[0].revision;
+ }catch(error){
+  $('media-status').textContent=error.message;
+  $('media-fields').disabled=false;
+ }finally{
+  $('media-page').disabled=$('media-reload').disabled=false;
+ }
+};

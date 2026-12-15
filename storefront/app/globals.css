@@ -2,3 +2,8 @@
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media(max-width:380px){.nav{padding:10px;gap:6px}.wordmark{font-size:20px}.nav nav{gap:8px}.hero{padding:18px}.product{padding:10px}.grid{gap:10px}.sizes button{min-width:44px;min-height:44px}.cart{padding:16px}.line{flex-wrap:wrap;gap:6px}}
 
 body{background:var(--brand-background,#f5f4ef)}.button,.sizes button[aria-pressed=true]{background:var(--brand-accent,#304236);border-color:var(--brand-accent,#304236)}.link{color:var(--brand-accent,#354b39)}.collection form{display:grid;gap:16px;max-width:440px;padding:24px;background:white;border-radius:18px}.collection form label{display:grid;gap:6px}.collection form input{font:inherit;padding:12px;border:1px solid #aab2a8;border-radius:8px}.collection form button{padding:12px;border:0;border-radius:24px;background:var(--brand-accent,#304236);color:white}
+
+.product-media{margin:0;min-width:0}
+.product-media figcaption{margin-top:.75rem;overflow-wrap:anywhere}
+.ring-art[data-view="overhead"] .ring{aspect-ratio:1;transform:none}
+.ring-art[data-view="detail"] .ring{transform:rotate(-25deg) scale(1.75)}

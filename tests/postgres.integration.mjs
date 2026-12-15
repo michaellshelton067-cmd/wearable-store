@@ -17,7 +17,14 @@ test('PostgreSQL draft storage: seed, validation, concurrent revisions, unique G
  assert.equal((await s.db.get(b.sku)).revision,0);assert.equal((await s.db.audit()).length,1);
  await s.editorial.update('gold',{revision:0,title:'Test draft',review_note:'Synthetic fixture'});
  await assert.rejects(s.editorial.update('gold',{revision:0,title:'Conflict'}),/Revision conflict/);
+ const patch={revision:0,view:'detail',alt:'Gold close-up',caption:'Test caption'};
+ const writes=await Promise.allSettled([s.editorial.media.update('gold',patch),s.editorial.media.update('gold',patch)]);
+ assert.equal(writes.filter(r=>r.status==='fulfilled').length,1);
+ assert.match(writes.find(r=>r.status==='rejected').reason.message,/Revision conflict/);
+ await assert.rejects(s.editorial.media.update('gold',{...patch,revision:4}),/Revision conflict/);
+ assert.equal((await s.editorial.media.latest())[0].alt,patch.alt);
  assert.equal((await s.db.overview()).publication_enabled,false);
  await s.close();s=await openPostgresDrafts(url);assert.equal((await s.db.get(a.sku)).revision,1);assert.equal((await s.editorial.list()).find(r=>r.page_id==='gold').title,'Test draft');
+ assert.deepEqual((await s.editorial.media.history('gold')).versions.map(v=>v.revision),[1,0]);
  }finally{await s.close();}
 });

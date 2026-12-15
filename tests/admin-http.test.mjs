@@ -22,5 +22,22 @@ test('local administration enforces authentication, origin, revision and draft-o
   assert.equal((await get(path,{method:'PATCH',body:JSON.stringify({revision:0,stock_quantity:2,source_note:'Synthetic test'})})).status,409);
   const w=await (await get('/api/admin/workspace')).json();assert.equal(w.checkout_enabled,false);assert.equal(w.counts.stock,1);
   assert.equal((await get('/api/admin/editorial')).status,200);
+  const media='/api/admin/media/gold';
+  const patch={revision:0,view:'overhead',alt:'Top view of gold ring',caption:'Gold'};
+  const save=body=>get(media,{method:'PATCH',body:JSON.stringify(body)});
+  assert.equal((await fetch(base+media)).status,401);
+  assert.equal((await fetch(base+media,{method:'PATCH',body:JSON.stringify(patch)})).status,401);
+  for(const change of [{alt:' '},{caption:'x'.repeat(241)},{view:'https://example.org'},{url:'x'}])
+   assert.equal((await save({...patch,...change})).status,400);
+  assert.equal((await save(patch)).status,200);
+  assert.equal((await save(patch)).status,409);
+  const pages=async()=> (await (await fetch(base+'/api/internal/editorial')).json()).pages;
+  assert.deepEqual((await pages()).find(p=>p.id==='gold').artwork,{...patch,revision:1});
+  const history=await (await get(media)).json();
+  const {alt,caption,view}=history.versions[1];
+  assert.equal((await save({alt,caption,view,revision:1})).status,200);
+  assert.deepEqual((await (await get(media)).json()).versions.map(r=>r.revision),[2,1,0]);
+  assert.equal((await pages()).find(p=>p.id==='gold').artwork.view,'angled');
+  assert.equal((await pages()).find(p=>p.id==='black').artwork,null);
  }finally{const exited=once(child,'exit');child.kill();await exited;rmSync(dir,{recursive:true,force:true});}
 });

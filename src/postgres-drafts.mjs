@@ -1,3 +1,4 @@
+import {postgresMedia} from './product-media.mjs';
 import {readFile} from 'node:fs/promises';
 import {catalog} from './commerce.mjs';
 import {products,productPath,validGtin} from './catalog-intelligence.mjs';
@@ -45,7 +46,7 @@ export function postgresDraftStores(pool){
   const r=await pool.query(`UPDATE wearable_draft.editorial SET ${keys.map((k,i)=>k+'=$'+(i+1)).join(',')}, revision=revision+1, updated_at=$${keys.length+1} WHERE page_id=$${keys.length+2} AND revision=$${keys.length+3} RETURNING *`,[...keys.map(k=>patch[k].trim()),new Date().toISOString(),id,patch.revision]);
   if(!r.rowCount)throw Error('Revision conflict; reload the record');return r.rows[0];
  }
- return {db:{get,list,update,overview,audit:async()=> (await pool.query('SELECT * FROM wearable_draft.audit ORDER BY id DESC LIMIT 100')).rows},editorial:{list:editorialList,update:editorialUpdate}};
+ return {db:{get,list,update,overview,audit:async()=> (await pool.query('SELECT * FROM wearable_draft.audit ORDER BY id DESC LIMIT 100')).rows},editorial:{media:postgresMedia(pool),list:editorialList,update:editorialUpdate}};
 }
 export async function openPostgresDrafts(connectionString){
  if(typeof connectionString!=='string'||!/^postgres(?:ql)?:\/\//.test(connectionString))throw Error('A PostgreSQL connection URL is required');

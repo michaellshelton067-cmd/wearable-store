@@ -6,7 +6,13 @@ export function validateEditorial(data){
  for(const p of data.pages){
   if(!p||!ids.has(p.id)||pages.has(p.id)||!Number.isSafeInteger(p.revision)||p.revision<0)throw Error('Invalid page');
   if(!((p.title===null&&p.description===null)||(typeof p.title==='string'&&p.title.trim()&&p.title.length<=120&&typeof p.description==='string'&&p.description.trim()&&p.description.length<=320)))throw Error('Invalid editorial text');
-  pages.set(p.id,{title:p.title,description:p.description,revision:p.revision});
+  const image=p.artwork;
+  if(image!=null&&(!['angled','overhead','detail'].includes(image.view)||
+    typeof image.alt!=='string'||!image.alt.trim()||image.alt.length>160||
+    typeof image.caption!=='string'||image.caption.length>240||
+    !Number.isSafeInteger(image.revision)||image.revision<1))throw Error('Invalid product media');
+  const artwork=image?{view:image.view,alt:image.alt,caption:image.caption,revision:image.revision}:null;
+  pages.set(p.id,{artwork,title:p.title,description:p.description,revision:p.revision});
  }
  return pages;
 }
