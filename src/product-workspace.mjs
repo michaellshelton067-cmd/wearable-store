@@ -75,6 +75,20 @@ export function productWorkspace(pool,transaction) {
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
     const row=await detail(c,id,actor,true);
     check(row.revision===revision && row.status==='draft',409,'Revision conflict. Reload the product.');
+    if(patch?.translation){
+      const {locale,content}=patch.translation;
+      const prior=row.fields.translations?.[locale]?.content||{};
+      for(const key of new Set([...Object.keys(prior),...Object.keys(content)])){
+        if(prior[key]!==content[key]&&['title','meta','slug','topic','secondary','intent'].includes(key))check(actor.can('seo'));
+      }
+      const ids=content.related?.split(',').map(s=>s.trim()).filter(Boolean)||[];
+      if(ids.length){
+        const linked=await c.query(`SELECT p.product_id FROM wearable_draft.product_identity p
+          LEFT JOIN wearable_draft.product_proposal d ON d.id=p.product_id
+          WHERE p.product_id=ANY($1) AND p.product_id<>$2 AND coalesce(d.status,'draft')<>'archived'`,[ids,id]);
+        check(linked.rowCount===ids.length&&ids.every(v=>!actor.scope||actor.scope.includes(v)),422,'Unavailable related product');
+      }
+    }
     if(patch?.gallery){
       check(galleryValid(patch.gallery,row.fields.variants),422,'Invalid media assignment');
       for(const {asset} of patch.gallery){
@@ -113,6 +127,13 @@ export function productWorkspace(pool,transaction) {
     const changed=archive?['status']:Object.keys(patch).filter(k=>row.fields[k]!==patch[k]);
     check(changed.length,422,'No changes');
     const next={...row,status:archive?'archived':'draft',revision:revision+1,fields:{...row.fields,...patch}};
+    if(patch?.translation){
+      const {locale,content}=patch.translation;
+      const revision=await assetRequest(id,actor,{action:'editorial',operation,locale,content}).catch(()=>null);
+      check(revision?.identity,503,'Localized revision unavailable. Retry the same operation.');
+      next.fields.translations={...row.fields.translations,[locale]:{content,identity:revision.identity}};
+      delete next.fields.translation;
+    }
     await c.query(`INSERT INTO wearable_draft.product_proposal (id,revision,fields,status) VALUES ($1,$2,$3,$4)
       ON CONFLICT (id) DO UPDATE SET status=excluded.status,fields=excluded.fields,revision=excluded.revision,updated_at=now()`,
       [id,next.revision,next.fields,next.status]);
@@ -126,7 +147,7 @@ export function productWorkspace(pool,transaction) {
   async function create(actor,input){
     check(actor.can('commerce')&&!actor.scope);
     validate(actor,input);
-    check(input.revision===0 && !input.patch.gallery && !input.patch.prices && input.patch.name && !input.action,422,'Name required');
+    check(input.revision===0 && !input.patch.translation && !input.patch.gallery && !input.patch.prices && input.patch.name && !input.action,422,'Name required');
     const {operation}=input;
     if(input.source){
       const original=await detail(pool,input.source,actor);

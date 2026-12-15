@@ -191,3 +191,7 @@ After 278f6ca. Native product stock endpoint, inventory tab, link to stock recon
 ## 2026-12-15 | PROD-09 private media review
 
 After 9ebedb2. Added Payload product_records migration on a disposable copy and promoted already installed Sharp to direct dependency. Typecheck, production build, real Payload integration, 120 root tests, mobile and PostgreSQL products passed. Rights, duplicate detection, derivative dimensions, EXIF removal and restoration documented in [acceptance register](product-acceptance.md). Four production audits remain at five moderate in Payload only. Revert admin and provider code together, retain private originals and restore from wearable_payload_preprod09 on the disposable setup if required. Missing image presentation and visual reviewer previews still open.
+
+## 2026-12-15 | PROD-10 localized editorial revisions
+
+After 50aafa8. Reused private product_records, no schema changes. Language tab and immutable Payload revisions keyed by native ID, locale and operation. Empty and untranslated values differ. Payload build, private integration with German revision, 121 root tests and three catalog integrations passed. Blocked self-links, invalid markup and skipped heading levels. Roll back code and preserve immutable content for reconciliation. Editorial records remain drafts. No external acceptance.

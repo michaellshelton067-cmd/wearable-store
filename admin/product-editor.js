@@ -1,4 +1,4 @@
-import {groups,inspect} from './product-rules.mjs';
+import {groups,inspect,localizedFields} from './product-rules.mjs';
 
 export function productEditor({api,node,$,refresh}){
   const host=$('product-edit');
@@ -223,10 +223,44 @@ export function productEditor({api,node,$,refresh}){
       }),message,library,selection);
       draw();
     }
+    const languages=node('fieldset'),locale=node('input'),translated=node('div');
+    languages.hidden=true;
+    const localeTab=button('Languages',()=>{
+      for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==languages;
+      for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===localeTab));
+    });
+    nav.append(localeTab);form.append(languages);
+    languages.append(node('legend','Localized content'),node('p','An unchecked empty field is untranslated. Check Empty to intentionally omit a field.'));
+    field('Locale (en, de, fr-CA)',locale,languages);
+    const translationControls=new Map();
+    let editing=null;
+    function loadLanguage(){
+      const code=locale.value.trim();
+      if(!/^[a-z]{2}(-[A-Z]{2})?$/.test(code)){locale.focus();return;}
+      editing=code;translated.replaceChildren(node('h4',code));translationControls.clear();
+      const prior=original.translations?.[code]?.content||{};
+      for(const [key,name] of Object.entries(localizedFields)){
+        const text=node('textarea'),empty=node('input');empty.type='checkbox';
+        text.value=prior[key]||'';empty.checked=prior[key]==='';
+        field(name,text,translated);field('Empty '+name,empty,translated);
+        text.oninput=()=>{empty.checked=false;};
+        empty.onchange=()=>{if(empty.checked)text.value='';};
+        translationControls.set(key,{text,empty});
+      }
+    }
+    for(const code of Object.keys(original.translations||{}))languages.append(button(code,()=>{locale.value=code;loadLanguage();}));
+    if(id)languages.append(button('Edit language',loadLanguage),translated);
+    else languages.append(node('p','Save a native product first.'));
     function values(){
       const data=Object.fromEntries([...controls].filter(([,c])=>c.input.value.trim()).map(([key,{input}])=>
         [key,input.type==='number'?Number(input.value):input.value.trim()]));
       if(records.length)data.variants=records.map(read=>read());
+      if(editing){
+        const content={};
+        for(const [key,{text,empty}] of translationControls)if(text.value.trim()||empty.checked)
+          content[key]=empty.checked?'':text.value.trim();
+        if(Object.keys(content).length)data.translation={locale:editing,content};
+      }
       if(id&&JSON.stringify(gallery)!==JSON.stringify(original.gallery||[]))data.gallery=gallery;
       const proposals=offers.map(read=>read()).filter(Boolean);
       if(proposals.length)data.prices=proposals;
@@ -243,7 +277,7 @@ export function productEditor({api,node,$,refresh}){
       for(const issue of report.issues){
         const field=controls.get(issue.field);
         inspector.append(button(issue.severity+' · '+issue.reason+' — '+issue.remedy,()=>{
-          if(field){field.select();field.input.focus();}else if(issue.field==='prices')priceTab.click();else matrixTab.click();
+          if(field){field.select();field.input.focus();}else if(issue.field==='translation')localeTab.click();else if(issue.field==='prices')priceTab.click();else matrixTab.click();
         }));
       }
     }

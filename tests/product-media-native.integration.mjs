@@ -59,6 +59,19 @@ test('Payload originals and rights stay private through assignment, replacement 
     }
     const restored=await assign(created[0],revision+2);
     assert.equal(restored.fields.gallery[0].asset,created[0]);
+    const translate=content=>stores.products.save(id,author,{revision:revision+3,operation:randomUUID(),
+      reason:'Language test',patch:{translation:{locale:'de',content}}});
+    await assert.rejects(translate({related:id}),/Unavailable related/);
+    await assert.rejects(translate({description:'### Missing heading'}),/Invalid/);
+    await assert.rejects(translate({name:'<iframe>'}),/Invalid/);
+    const localized=await translate({name:'Gold',description:'## Material',specs:''});
+    const language=localized.fields.translations.de;
+    assert.equal(language.content.specs,'');
+    assert.equal(language.content.compatibility,undefined);
+    const editorial=await client.query('SELECT product,record FROM product_records WHERE identity=$1',[language.identity]);
+    assert.equal(editorial.rows[0].product,id);
+    assert.equal(editorial.rows[0].record.locale,'de');
+    assert.deepEqual(editorial.rows[0].record.content,language.content);
     const result=await assets({action:'list'});
     assert.ok(!JSON.stringify(result).includes('original'));
     const direct=await fetch(base+'/api/product-records');

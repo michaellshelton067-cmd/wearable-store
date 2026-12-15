@@ -16,13 +16,29 @@ export async function POST(req:Request){
     !timingSafeEqual(header,expected)||process.env.RAILWAY_PUBLIC_DOMAIN||process.env.RAILWAY_TCP_PROXY_DOMAIN)return denied()
   if(!Number(req.headers.get('content-length'))||Number(req.headers.get('content-length'))>3000000)return denied()
   try{
-    const {actor,product,action,filename,rights,bytes,x=50,y=50,asset}=await req.json()
+    const {actor,product,action,filename,rights,bytes,x=50,y=50,asset,content,locale,operation}=await req.json()
     if(typeof actor!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(actor)||
       typeof product!=='string'||!/^prod_[a-zA-Z0-9]+$/.test(product))return denied()
     const cms=await getPayload({config})
     const collection='product-records' as const
     const find=async(identity:string)=>(await cms.find({collection,where:{identity:{equals:identity}},
       limit:1,depth:0,overrideAccess:true})).docs[0]
+    if(action==='editorial'){
+      if(typeof locale!=='string'||!/^[a-z]{2}(-[A-Z]{2})?$/.test(locale)||
+        typeof operation!=='string'||!/^[a-f0-9-]{36}$/.test(operation)||
+        !content||typeof content!=='object'||Array.isArray(content)||JSON.stringify(content).length>60000||
+        /[<>]/.test(JSON.stringify(content)))return denied()
+      const identity='editorial-'+digest(product+':'+locale+':'+operation)
+      const fingerprint=digest(JSON.stringify(content))
+      const previous=await find(identity)
+      if(previous){
+        if((previous.record as any).fingerprint!==fingerprint||previous.actor!==actor)return reply({error:'Conflict'},409)
+        return reply({identity})
+      }
+      await cms.create({collection,overrideAccess:true,data:{identity,actor,product,kind:'editorial',
+        record:{locale,content,fingerprint}}})
+      return reply({identity})
+    }
     if(action==='upload'){
       if(typeof filename!=='string'||!/^[a-zA-Z0-9_-]{1,90}\.(png|jpe?g|webp)$/i.test(filename)||
         typeof rights!=='string'||!rights.trim()||rights.length>300||typeof bytes!=='string'||

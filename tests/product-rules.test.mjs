@@ -37,3 +37,11 @@ test('price precision, free policy, comparison and cost validation',()=>{
   for(const change of [{amount:0},{amount:1.5},{amount:-1},{compare:99},{cost:-1},{currency:'XXX'}])
     assert.ok(priceError([{...p,...change}]));
 });
+
+import {translationError} from '../admin/product-rules.mjs';
+test('localized headings must follow the product H1, empty and missing are distinct',()=>{
+  const check=content=>translationError({locale:'de',content});
+  assert.equal(check({name:'Tee',summary:'',description:'## Material\n### Details'}),undefined);
+  for(const content of [{name:'<h1>'},{description:'# Duplicate H1'},{description:'### Skipped'},{related:'bad'},{cost:123}])
+    assert.ok(check(content));
+});

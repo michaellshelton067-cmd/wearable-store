@@ -10,15 +10,34 @@ export const groups={
 export const permissions={
   ...Object.fromEntries(Object.entries(groups).flatMap(([group,items])=>Object.keys(items).map(key=>[key,
     ({General:'commerce',Content:'content',Shipping:'commerce',Attributes:'commerce',SEO:'seo'})[group]]))),
-  gallery:'media',prices:'price',variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
+  translation:'content',gallery:'media',prices:'price',variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
 };
+export const localizedFields={name:'Name / H1',slug:'Handle',...groups.Content,...groups.SEO,related:'Related product IDs (comma separated)'};
+export function translationError(input){
+  if(!input||typeof input.locale!=='string'||!/^[a-z]{2}(-[A-Z]{2})?$/.test(input.locale)||
+    Object.keys(input).some(k=>!['locale','content'].includes(k))||!input.content||Array.isArray(input.content)||
+    typeof input.content!=='object'||!Object.keys(input.content).length)return 'Choose a language and supply localized content';
+  for(const [key,value] of Object.entries(input.content)){
+    if(!Object.hasOwn(localizedFields,key)||typeof value!=='string')return 'Invalid translation field';
+    if(value==='')continue;
+    if(key==='related'){
+      const ids=value.split(',').map(s=>s.trim());
+      if(ids.length>12||new Set(ids).size!==ids.length||ids.some(id=>!/^prod_[A-Za-z0-9]+$/.test(id)))return 'Invalid related product';
+    }else if(inspect({[key]:value}).issues.some(i=>i.field===key&&i.severity==='blocker'))return 'Invalid localized '+key;
+  }
+}
 export function inspect(fields){
   const issues=[];
   function issue(field,reason,remedy,severity='warning'){
     issues.push({version:1,field,reason,remedy,severity,owner:permissions[field],evidence:String(fields[field]??'').length});
   }
   for(const [key,value] of Object.entries(fields)){
-    if(key==='gallery')continue;
+    if(key==='translation'){
+      const error=translationError(value);
+      if(error)issue(key,error,'Correct localized fields','blocker');
+      continue;
+    }
+    if(key==='gallery'||key==='translations')continue;
     if(key==='prices'){
       const error=priceError(value);
       if(error)issue(key,error,'Correct the pricing rows','blocker');
@@ -35,6 +54,16 @@ export function inspect(fields){
       typeof value!=='string'||!value.trim()||value.length>limit||/[<>\x00-\x08\x0b-\x1f]/.test(value))){
       issue(key,'Invalid field','Use plain text or a supported integer','blocker');
       continue;
+    }
+    if(key==='description'){
+      let level=1;
+      for(const line of value.split('\n')){
+        const heading=line.match(/^(#+)\s/);
+        if(!heading)continue;
+        const depth=heading[1].length;
+        if(depth<2||depth>level+1||depth>6)issue(key,'Heading hierarchy','Begin with H2 and avoid skipped levels','blocker');
+        level=depth;
+      }
     }
     if(key==='slug'&&!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value))issue(key,'Invalid handle','Use lowercase letters, digits and hyphens','blocker');
     if(key==='intent'&&!['transactional','commercial','informational'].includes(value))issue(key,'Invalid intent','Choose a search intent','blocker');
