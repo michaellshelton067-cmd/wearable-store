@@ -31,7 +31,7 @@ function StripeForm({id,connection,onStatus}){
    if(closed)return;
    const stripe=Stripe(connection.publicKey);
    const elements=stripe.elements({clientSecret:connection.clientSecret});
-   wallets=elements.create('expressCheckout');
+   if(connection.express!==false)wallets=elements.create('expressCheckout');
    form=elements.create('payment',{layout:'accordion'});
    confirm.current=async()=>{
     if(submitting||closed)return;
@@ -46,10 +46,10 @@ function StripeForm({id,connection,onStatus}){
     }catch{if(!closed)setError('Confirmation unavailable. Check the test details and refresh payment status before retrying.');}
     finally{submitting=false;if(!closed)setBusy(false);}
    };
-   wallets.on('confirm',confirm.current);
+   wallets?.on('confirm',confirm.current);
    form.on('ready',()=>setReady(true));
    form.on('loaderror',()=>setError('Stripe test form unavailable.'));
-   wallets.mount(express.current);
+   wallets?.mount(express.current);
    form.mount(payment.current);
   }
   initialize().catch(()=>{if(!closed)setError('Stripe test checkout unavailable.');});
@@ -96,7 +96,8 @@ export function SandboxPayment({payment,returning}){
   <h2>Test payment</h2>
   {!returning&&!connection&&!complete&&methods.map(method=>
    <button className="button" disabled={busy||!!selected&&selected!==method} key={method} type="button" onClick={()=>start(method)}>
-    {method==='stripe'?'Stripe test checkout':'PayPal sandbox'}
+    {payment.display?.[method]?.title||(method==='stripe'?'Stripe test checkout':'PayPal sandbox')}
+    {payment.display?.[method]?.description&&<small>{payment.display[method].description}</small>}
    </button>)}
   {!complete&&connection&&<StripeForm id={id} connection={connection} onStatus={()=>status()}/>}
   {(selected||returning)&&<button type="button" disabled={busy} onClick={()=>status()}>Refresh payment status</button>}

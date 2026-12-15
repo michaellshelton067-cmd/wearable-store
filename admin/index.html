@@ -45,11 +45,13 @@
 <p id="media-status" role="status"></p>
 </section><section id="editorial"><h2>SEO editorial workspace</h2><p>Private draft metadata and review notes. Changes do not publish to the storefront or search engines.</p><form id="seo-form"><div class="fields"><label>Product page<select id="seo-page"></select></label><label>Target keyword<input name="keyword" maxlength="120"></label><label class="wide">Page title<input name="title" maxlength="120"></label><label class="wide">Meta description<textarea name="description" maxlength="320" rows="3"></textarea></label><label class="wide">Review notes<textarea name="review_note" maxlength="1000" rows="3"></textarea></label></div><button>Save editorial draft</button></form><p id="seo-status" role="status"></p><button id="cms-compare" type="button">Compare with connected Payload CMS</button><p id="cms-compare-status" role="status"></p></section><section id="seo-readiness"><h2>SEO &amp; merchant readiness</h2><p>Private field validation only. No feed submission or search indexing.</p><button id="seo-refresh" type="button">Run readiness check</button><p id="seo-check-status" role="status"></p><div class="stats" id="seo-check-stats"></div><div id="seo-blockers"></div><div class="scroll"><table><thead><tr><th>SKU</th><th>Missing local fields</th><th>Merchant eligibility</th></tr></thead><tbody id="seo-check-rows"></tbody></table></div><button id="schema-preview" type="button">View structured data preview</button><pre id="schema-output" hidden></pre></section><section id="payments">
 <h2>Sandbox payments</h2>
-<p>Checkout is disabled. Stripe verifies an account. PayPal verifies app access only.</p>
+<div id="gateway-nav" class="controls"></div><div id="gateway-setup"></div>
+<p>Live payments are disabled. Stripe verifies an account. PayPal verifies app access only.</p>
 <p><a href="https://dashboard.stripe.com/test/dashboard" target="_blank" rel="noopener noreferrer">Stripe test dashboard</a> &middot;
 <a href="https://developer.paypal.com/dashboard/applications/sandbox" target="_blank" rel="noopener noreferrer">PayPal sandbox dashboard</a></p>
 <button type="button" id="payment-refresh">Refresh connections</button>
 <p id="payment-status" role="status"></p><div id="connections"></div>
+<div id="gateway-options"></div><div id="gateway-versions"></div>
 <h3>Provider test transactions</h3>
 <p>Last recorded state for the 50 most recently updated Stripe and PayPal payments. Expand a payment ID for its latest 10 events.</p>
 <button type="button" id="transactions-refresh">Refresh transactions</button>

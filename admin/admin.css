@@ -12,3 +12,11 @@ aside{overflow:auto}nav a:hover,nav a:focus-visible{text-decoration:underline}
 button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:3px solid #ac681b;outline-offset:3px}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+#gateway-nav a{padding:8px 12px;color:#24442e;border:1px solid #bacdbf;border-radius:7px}
+#gateway-nav a[aria-current]{background:#e2e8df;font-weight:600}
+#connections form,#gateway-options fieldset{padding:16px;margin-bottom:14px;border:1px solid #d6ded6;border-radius:10px;min-width:0}
+#connections input,#gateway-options input{min-width:0;max-width:100%}
+#connections label{margin:10px 0}
+#connections button,#gateway-options button{margin:4px}
+#gateway-options input[type=checkbox]{justify-self:start;width:20px;height:20px}
+#gateway-options p,#gateway-setup p,#gateway-versions{overflow-wrap:anywhere}

@@ -81,3 +81,18 @@ CREATE TABLE IF NOT EXISTS wearable_draft.customer_events (
  created_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(customer_id,revision)
 );
+
+-- Only the current sandbox envelope is available to the checkout process.
+CREATE TABLE IF NOT EXISTS wearable_draft.gateway_runtime (
+ provider text PRIMARY KEY CHECK(provider IN ('stripe','paypal')),
+ revision integer NOT NULL,
+ envelope bytea NOT NULL,
+ ready boolean NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wearable_draft.gateway_revisions (
+ revision integer PRIMARY KEY,
+ configuration jsonb NOT NULL,
+ actor text NOT NULL,
+ action text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now()
+);

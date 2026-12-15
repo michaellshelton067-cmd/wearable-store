@@ -18,6 +18,7 @@ $('connect').onclick=async()=>{
   }
   await load();await Promise.all([loadPayments(),loadLedger(),loadTransactions()]);
   $('workspace').hidden=false;
+  if(location.pathname.startsWith('/admin/settings/payments'))$('payments').scrollIntoView();
   $('login').hidden=true;
   $('token').value='';
   if(!readOnly&&(await api('features').catch(()=>({}))).customers)setupCustomers({api,node,$});
@@ -121,14 +122,20 @@ $('inventory-refresh').onclick=async()=>{
  finally{button.disabled=false;}
 };
 
-function paymentConnection(row,enabled){
+function paymentConnection(row,enabled,managed){
  const form=node('form'), name=row.provider==='stripe'?'Stripe':'PayPal';
  form.append(node('h3',name),node('p',row.account_id
   ? row.account_id+' / ****'+row.suffix+' / Verified '+new Date(row.checked_at).toLocaleString()
   : 'Disconnected'));
  if(readOnly||!enabled)return form;
- for(const field of row.provider==='paypal'?['clientId','secret']:['secret']){
-  const label=node('label',field==='clientId'?'Sandbox client ID':name+' sandbox secret');
+ const fields=row.provider==='paypal'?['clientId','secret']:['secret'];
+ if(managed){
+  if(row.provider==='stripe')fields.push('publicKey');
+  fields.push('webhook');
+ }
+ for(const field of fields){
+  const label=node('label',({clientId:'Sandbox client ID',publicKey:'Stripe test publishable key',
+   webhook:row.provider==='stripe'?'Test webhook signing secret':'Sandbox webhook ID'})[field]||name+' sandbox secret');
   const input=node('input');
   input.type='password';input.autocomplete='off';input.name=field;input.required=true;
   label.append(input);form.append(label);
@@ -155,11 +162,11 @@ function paymentConnection(row,enabled){
 }
 async function loadPayments(message=''){
  const status=$('payment-status');
- $('connections').replaceChildren();$('payment-history').replaceChildren();
+ for(const id of ['connections','payment-history','gateway-nav','gateway-setup','gateway-options','gateway-versions'])$(id).replaceChildren();
  try{
   const data=await api('payments');
   status.textContent=message||(!data.enabled?'Connection changes require PostgreSQL and a configured vault key.':'Sandbox only');
-  $('connections').replaceChildren(...data.providers.map(row=>paymentConnection(row,data.enabled)));
+  renderGatewaySettings(data);
   $('payment-history').replaceChildren(...data.history.map(h=>node('p',new Date(h.created_at).toLocaleString()+' / '+h.actor+' / '+h.provider+' / '+h.action+' / revision '+h.revision)));
  }catch{status.textContent='Payment status unavailable.';}
 }
@@ -231,3 +238,95 @@ quick.oninput=()=>{
  }
  if(!results.childElementCount)results.textContent='No matching sections or SKUs.';
 };
+
+const paymentRoot='/admin/settings/payments';
+const gatewayNames={stripe:'Stripe',paypal:'PayPal'};
+function actionButton(label,handler){
+ const button=node('button',label);
+ button.type='button';button.onclick=handler;
+ return button;
+}
+function renderGatewaySettings({settings,providers,enabled}){
+ const path=location.pathname;
+ const selected=path.startsWith(paymentRoot+'/')?path.split('/').pop():null;
+ for(const provider of ['',...Object.keys(gatewayNames)]){
+  const a=node('a',provider?gatewayNames[provider]+' setup':'Installed gateways');
+  a.href=paymentRoot+(provider?'/'+provider:'');
+  if((selected||'')===provider)a.setAttribute('aria-current','page');
+  a.onclick=e=>{
+   if(e.ctrlKey||e.metaKey)return;
+   e.preventDefault();history.pushState(null,'',a.pathname);
+   loadPayments();$('payments').scrollIntoView();
+  };
+  $('gateway-nav').append(a);
+ }
+ const setup=$('gateway-setup'),options=$('gateway-options');
+ if(!settings)setup.append(node('p','Checkout uses server environment settings. Connection changes here only affect the admin vault.'));
+ if(!providers.length)return;
+ const visible=providers.filter(r=>!selected||r.provider===selected);
+ if(selected){
+  const steps=node('ol'),ready=settings?.ready.includes(selected);
+  const isOn=settings?.configuration.find(r=>r.provider===selected)?.enabled;
+  const guide=selected==='stripe'?'Use test keys and the signing secret from the same Stripe sandbox.':'Use the sandbox app ID pair and webhook ID. App access does not prove merchant ownership.';
+  setup.append(node('h3',gatewayNames[selected]+' configuration'),node('p',guide));
+  for(const text of [visible[0]?.account_id?'Connection recorded. Verify again after any account changes.':'Enter sandbox credentials and connect.',
+    ready?'Checkout credentials stored. Test callback delivery separately.':'Supply the complete credential set on connect or rotation.',
+    isOn?'Enabled for eligible sandbox quotes.':'Review presentation, enable and save when ready.'])steps.append(node('li',text));
+  if(settings)setup.append(steps,node('p','Webhook path /api/checkout/webhook?provider='+selected));
+ }
+ $('connections').replaceChildren(...visible.map(row=>paymentConnection(row,enabled,!!settings)));
+ if(!settings)return;
+ const {revision,configuration,ready}=settings;
+ const editable=enabled&&!readOnly;
+ async function save(input){
+  try{
+   await api('payments/settings',{method:'POST',body:JSON.stringify({revision,...input})});
+   await loadPayments('Sandbox configuration saved.');
+  }catch(error){await loadPayments(error.message);}
+ }
+ options.append(node('h3','Sandbox checkout / Revision '+revision));
+ for(const item of configuration){
+  if(selected&&selected!==item.provider)continue;
+  const p=item.provider,group=node('fieldset'),legend=node('legend',gatewayNames[p]);
+  group.disabled=!editable;
+  group.append(legend,node('p',settings.capabilities[p].join(' / ')));
+  const controls=node('div',undefined,'fields');
+  for(const [key,title] of [['enabled','Offer at checkout'],['title','Customer title'],['description','Customer description'],['express','Show Express Checkout element']]){
+   if(key==='express'&&p!=='stripe')continue;
+   const label=node('label',title),input=node('input');
+   input.name=p+'-'+key;
+   if(typeof item[key]==='boolean'){
+    input.type='checkbox';input.checked=item[key];
+    input.disabled=key==='enabled'&&!ready.includes(p);
+    input.onchange=()=>{item[key]=input.checked;};
+   }else{
+    input.maxLength=key==='title'?60:240;input.value=item[key];
+    input.oninput=()=>{item[key]=input.value;};
+   }
+   label.append(input);controls.append(label);
+  }
+  group.append(controls);
+  if(!ready.includes(p))group.append(node('p','Unavailable until the required sandbox credentials and account capability checks are complete.'));
+  options.append(group);
+ }
+ if(editable){
+  if(!selected)options.append(actionButton('Show '+gatewayNames[configuration[1].provider]+' first',()=>save({configuration:[...configuration].reverse()})));
+  options.append(actionButton('Save checkout settings',()=>save({configuration})));
+ }
+ const versions=$('gateway-versions');
+ versions.append(node('h3','Configuration history'));
+ for(const entry of settings.history){
+  const line=node('div','Revision '+entry.revision+' / '+entry.action+' / '+new Date(entry.created_at).toLocaleString(),'event');
+  const summary=entry.configuration.map(item=>item.title+' ('+(item.enabled?'enabled':'disabled')+')').join(' then ');
+  line.append(node('p',summary));
+  if(editable&&entry.revision!==revision&&entry.configuration.every(old=>configuration.some(now=>now.provider===old.provider&&now.credential===old.credential))){
+   line.append(actionButton('Restore revision '+entry.revision,()=>{
+    if(confirm('Restore checkout order, availability and display settings? '+summary))save({restore:entry.revision});
+   }));
+  }
+  versions.append(line);
+ }
+}
+addEventListener('popstate',()=>{
+ if(!$('workspace').hidden)loadPayments();
+});

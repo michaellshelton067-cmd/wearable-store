@@ -34,7 +34,7 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  const path=new URL(req.url,'http://localhost').pathname;
  if(req.method==='GET'&&path==='/healthz'&&runtime.privateMode&&(req.headers.host==='healthcheck.railway.app'||isAllowedRequest(req.headers,host))){try{await stores.ping();return json(res,200,{status:'ready'});}catch{return json(res,503,{status:'unavailable'});}}
  if(!isAllowedRequest(req.headers,host))return json(res,403,{error:'Private access only'});
-const screen=path==='/admin'||/^\/admin\/customers(?:\/(?:new|[a-f0-9-]{36}))?$/.test(path);
+const screen=path==='/admin'||/^\/admin\/settings\/payments(?:\/(?:stripe|paypal))?$/.test(path)||/^\/admin\/customers(?:\/(?:new|[a-f0-9-]{36}))?$/.test(path);
 const asset=screen?['index.html','text/html; charset=utf-8']:path==='/customers.js'?['customers.js','text/javascript']:Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
  if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectDraftCatalog(await db.list()));
  if(path==='/api/internal/editorial'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true'){
@@ -76,12 +76,17 @@ const asset=screen?['index.html','text/html; charset=utf-8']:path==='/customers.
    return json(res,503,{error:'Customer storage unavailable'});
   }
  }
+ if(path==='/api/admin/payments/settings'&&req.method==='POST'){
+  if(!stores.payments)return json(res,503,{error:'PostgreSQL required'});
+  try{return json(res,200,await stores.payments.settings(await body(req)));}
+  catch(error){return error.message==='Revision conflict'?json(res,409,{error:'Configuration or credentials changed. Refresh and review before saving.'}):json(res,422,{error:'Check gateway readiness, sandbox keys and display settings.'});}
+ }
  if(path==='/api/admin/payments'){
   if(req.method==='GET')return json(res,200,stores.payments?await stores.payments.status():{enabled:false,providers:[],history:[]});
   if(req.method==='POST'){
    if(!stores.payments)return json(res,503,{error:'PostgreSQL required'});
    try{return json(res,200,await stores.payments.change(await body(req)));}
-   catch(e){return e.message==='Revision conflict'?json(res,409,{error:'Refresh before retrying'}):json(res,400,{error:'Sandbox change failed. Check credentials, account identity and vault configuration.'});}
+   catch(e){if(e.message==='Unresolved gateway payments')return json(res,409,{error:'Disable new checkout instead. Existing payments still need this connection.'});return e.message==='Revision conflict'?json(res,409,{error:'Refresh before retrying'}):json(res,400,{error:'Sandbox change failed. Check credentials, account identity and vault configuration.'});}
   }
  }
  if(req.method==='GET'&&path==='/api/admin/features')return json(res,200,{customers:role==='editor'&&!!stores.customers&&process.env.ADMIN_CUSTOMERS_ENABLED==='true'});

@@ -1,5 +1,5 @@
 import {acceptDelivery,paymentsEnabled} from '../../../../../src/provider-payments.mjs';
-import {sandboxGateway} from '../../../../../src/provider-gateway.mjs';
+import {checkoutGateway} from '../../../../../src/gateway-config.mjs';
 export async function POST(request){
  if(!paymentsEnabled(process.env))return new Response(null,{status:503});
  try{
@@ -12,8 +12,9 @@ export async function POST(request){
    chunks.push(part);
   }
   const {sandboxPool}=await import('../../../../lib/customer-account.mjs');
-  await acceptDelivery(sandboxPool(),sandboxGateway(process.env),provider,request.headers,
-   new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)),process.env);
+  const {gateway,verification}=await checkoutGateway(sandboxPool());
+  await acceptDelivery(sandboxPool(),gateway,provider,request.headers,
+   new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)),verification);
   return new Response(null,{status:204});
  }catch{return new Response(null,{status:400});}
 }

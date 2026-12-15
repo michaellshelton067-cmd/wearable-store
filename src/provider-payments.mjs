@@ -38,6 +38,7 @@ export async function beginPayment(pool,gateway,{id,customerId,provider,origin})
  check(gateway.methods.includes(provider)&&customerId);
  // Commit the provider choice before I/O. A timeout must never allow a second provider.
  await locked(pool,id,async(c,row)=>{
+  await gateway.assertCurrent?.(c);
   check(row.customer_id===customerId&&row.expires_at>Date.now()&&(!row.provider||row.provider===provider));
   if(!row.provider){
    await c.query('UPDATE sandbox_payments SET provider=$2 WHERE id=$1',[id,provider]);
@@ -45,10 +46,11 @@ export async function beginPayment(pool,gateway,{id,customerId,provider,origin})
   }
  });
  return locked(pool,id,async(c,row)=>{
+  await gateway.assertCurrent?.(c);
   check(row.state==='pending'&&row.expires_at>Date.now());
   const {remote,...response}=await gateway.start(row,origin);
   await c.query('UPDATE sandbox_payments SET remote_id=$2 WHERE id=$1',[id,remote]);
-  return response;
+  return {...response,express:gateway.display?.[provider]?.express};
  });
 }
 

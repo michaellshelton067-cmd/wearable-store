@@ -1,5 +1,5 @@
 import pg from 'pg';
-import {sandboxGateway} from '../src/provider-gateway.mjs';
+import {checkoutGateway} from '../src/gateway-config.mjs';
 import {paymentsEnabled,refundPayment,reconcile} from '../src/provider-payments.mjs';
 const [action,id]=process.argv.slice(2);
 const url=new URL(process.env.CUSTOMER_DATABASE_URL);
@@ -13,7 +13,7 @@ try{
  }else{
   if(!['refund-full','reconcile'].includes(action)||!id)throw Error('Expected action and payment ID');
   const run=action==='refund-full'?refundPayment:reconcile;
-  console.log(await run(pool,sandboxGateway(process.env),id));
+  console.log(await run(pool,(await checkoutGateway(pool)).gateway,id));
  }
 }catch{console.error('Sandbox operation failed. Reconcile before retrying.');process.exitCode=1;}
 finally{await pool.end();}
