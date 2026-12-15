@@ -1,6 +1,6 @@
-# PROD-01–20 | SEO-native product administration
+# PROD-01–26 | SEO-native product administration
 
-Implementation plan, not a release record. Start from [the product requirements](ECOMMERCE_ADMIN_SPEC.md), [current readiness constraints](seo-merchant-readiness.md) and [the payments handoff](payment-roadmap.md). This plan does not restart general V71–V100 work or authorize publication.
+Implementation plan, not a release record. Normative requirements: [Product module specification](PRODUCT_MODULE_SPEC.md) and [SEO-native specification](SEO_NATIVE_SPEC.md). These govern every phase; the table is not a substitute for either specification. Start from [the product requirements](ECOMMERCE_ADMIN_SPEC.md), [current readiness constraints](seo-merchant-readiness.md) and [the payments handoff](payment-roadmap.md). This plan does not restart general V71–V100 work or authorize publication.
 
 ## Ownership and first release
 
@@ -22,7 +22,7 @@ Each row is a separate reviewable implementation batch. Complete the prerequisit
 | PROD-02 | 01 | Versioned identity map, migration dry run, backfill and rollback. Replace fixed catalog length checks with profile-specific expectations. | Run twice on a copy. Restore prior state and compare counts, revisions and checksums. |
 | PROD-03 | 02 | Product access grants for read, commerce, content, media, price, approval, export and archive. Record actor and changed fields. | Deny unauthorized API calls, redact costs and test two editors racing on one revision. |
 | PROD-04 | 02, 03 | Product list with status, thumbnail, variant count, price range, stock confidence and SEO issues. Add search by title, SKU, barcode and vendor with filters and stable pagination. | Filters survive navigation. Duplicate names and unknown stock remain distinguishable. |
-| PROD-05 | 03, 04 | Create, edit, duplicate and archive products. Include category, vendor, type, tags, dimensions, shipping and typed attributes. | Duplicate starts as a draft with fresh IDs and no copied identifiers or channel publication. Referenced products can only be archived. |
+| PROD-05 | 03, 04 | Create, edit, duplicate and archive products with persistent SEO inspector, topic and intent fields, structured editor and metadata fallbacks. Include category, vendor, type, tags, dimensions, shipping and typed attributes. | Duplicate starts as a draft with fresh IDs and no copied identifiers or channel publication. Referenced products can only be archived. |
 | PROD-06 | 05 | Variant matrix with option combinations, stable IDs, SKU and GTIN checks, media overrides and explicit retirement. | Reject duplicate combinations and invalid check digits. Preserve existing variant and order references across option edits. |
 | PROD-07 | 06 | Native price lists, regions, currency precision, comparison prices and cost visibility. Preview price changes with a before and after diff. | Compare admin, storefront and server quote for each fixture. Reject stale writes and unsupported precision. |
 | PROD-08 | 06, 07 | Show location stock, reservations, availability, backorder policy and inventory history. Link adjustments to the inventory workflow. | Race a reservation against an edit. Never promise unverified stock. Cancel and reconcile once. |
@@ -38,6 +38,13 @@ Each row is a separate reviewable implementation batch. Complete the prerequisit
 | PROD-18 | 03, 16, 17 | Versioned workflow for review, approval, scheduled private activation, archive and rollback. Persist operation IDs and retries across Medusa and Payload. | Interrupt between provider writes. Reconcile before retry, keep the previous consistent view and prove one activation per revision. |
 | PROD-19 | 14–18 | Next.js private product pages, preview authorization, cache invalidation, route recovery and monitoring. | Test stale cache, provider outage, redirected and removed URLs, no draft leakage, noindex and current price at checkout. |
 | PROD-20 | 01–19 | Connected private acceptance, restore rehearsal, role matrix, operator guide and redacted handover. | Two product families, browser and accessibility tests, local performance comparison, security audit, full backup restore and payment regression. Document remaining publication gates. |
+
+| PROD-21 | 12–20 | Shared SEO validation engine completion, topic overlap, content analysis and desktop/mobile SERP/social previews across all write paths. | Identical validation for API, editor, CSV and bulk; evidence and audited exceptions. |
+| PROD-22 | 15–21 | Dedicated SEO & Discoverability workspace, bulk SEO, redirects, schema, orphan and metadata health. | Real issue records, filters, revision-safe fixes and no fabricated scores. |
+| PROD-23 | 19–22 | Rendered-page technical inspector and local performance monitoring. | Authenticated HTML, status, canonical, robots, schema, SSR, links, image dimensions, cache, lab LCP/CLS and JS budget. |
+| PROD-24 | 22–23 | Optional read-only Search Console, CrUX and Merchant Center adapter contracts; private feed validation and performance views. | Disabled without credentials; fixtures explicitly labeled; unknown distinct from zero; no external submission. |
+| PROD-25 | 05–24 | Product templates, saved views, structured content completeness, bulk SEO and editorial workflow gap audit. | Verify every requirement in both specifications; implement missing local functionality and record deferred external checks. |
+| PROD-26 | 01–25 | Consolidated product and SEO acceptance. | Two families, 500-product list, 1000-row import, 200 schemas, 1000 facet URLs, recovery, accessibility, security and payment regression; actual results only. |
 
 ## Review and recovery
 
