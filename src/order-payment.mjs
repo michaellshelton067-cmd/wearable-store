@@ -1,5 +1,35 @@
 import {randomUUID} from 'node:crypto';
 import {manualEnabled} from './manual-methods.mjs';
+import {reconcile} from './provider-payments.mjs';
+
+// Claim only one row at a time. A crashed runner leaves a short cooldown.
+// The payment lock and native receipt marker still guard the actual write.
+export async function recheckOrders(pool,gateway,apply){
+ const counts={pending:0,synchronized:0,duplicate:0,review:0};
+ const seen=[];
+ while(seen.length<10){
+  const {rows:[row]}=await pool.query(`WITH candidate AS (
+   SELECT id FROM sandbox_payments
+   WHERE medusa_order_id IS NOT NULL AND synced_at IS NULL AND remote_id IS NOT NULL
+    AND state IN ('pending','paid') AND refund_hold IS NULL AND refunded_minor=0
+    AND (recheck_at IS NULL OR recheck_at<=now()) AND id<>ALL($1::uuid[])
+   ORDER BY recheck_at NULLS FIRST,updated_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+  ) UPDATE sandbox_payments p SET recheck_at=now()+interval '5 minutes'
+   FROM candidate WHERE p.id=candidate.id RETURNING p.id,p.state`,[seen]);
+  if(!row)break;
+  seen.push(row.id);
+  try{
+   const state=row.state==='pending'?(await reconcile(pool,gateway,row.id)).state:row.state;
+   if(state==='pending'){counts.pending++;continue;}
+   if(state!=='paid')throw Error('Review required');
+   counts[await syncCapture(pool,gateway,row.id,apply)]++;
+  }catch{
+   await pool.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'medusa.recheck_review')",[row.id]);
+   counts.review++;
+  }
+ }
+ return counts;
+}
 
 export function orderMode(env){
  return manualEnabled(env)&&env.ORDER_PAYMENT_SANDBOX_ENABLED==='true';

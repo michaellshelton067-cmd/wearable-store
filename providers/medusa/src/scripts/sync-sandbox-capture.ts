@@ -17,7 +17,7 @@ export default async function ({container}:ExecArgs){
  for(const url of [db,catalog])assert.ok(url.hostname==='127.0.0.1'&&url.username==='ci'&&!url.search)
  assert.ok(db.pathname==='/wearable_medusa'&&catalog.pathname==='/wearable_catalog'&&catalog.port===db.port)
  const id=process.env.SANDBOX_PAYMENT_ID
- assert.ok(id&&/^[a-f0-9-]{36}$/.test(id))
+ assert.ok(process.env.SANDBOX_RECHECK_ORDERS==='true'?id===undefined:id&&/^[a-f0-9-]{36}$/.test(id))
  const root=createRequire(resolve(process.cwd(),'../../package.json'))
  const {runCaptureSync}=root('./scripts/sync-order-capture.mjs')
  const result=await runCaptureSync(id,applyReceipt(container))
