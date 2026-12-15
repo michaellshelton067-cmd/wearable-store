@@ -53,7 +53,7 @@ try{
  console.log('Persistent sessions, revocation, concurrent rate limits and disabled login verified');
  const w=await json(admin+'/api/admin/workspace',{headers:auth});
  assert.ok(w.integrations.some(x=>x.name==='Medusa'&&x.runtime_verified&&x.matched_variants===48&&x.reconciled));
- assert.ok(w.integrations.some(x=>x.name==='Payload CMS'&&x.runtime_verified&&x.editorial_records===1));
+ assert.ok(w.integrations.some(x=>x.name==='Payload CMS'&&x.runtime_verified&&x.editorial_records===2));
  assert.equal((await fetch(admin+'/api/admin/workspace')).status,401);
  assert.equal((await fetch(medusa+'/internal/catalog')).status,401);
  assert.equal((await fetch(medusa+'/internal/inventory')).status,401);
@@ -81,6 +81,12 @@ try{
  assert.equal(plan.unchanged.length,1);assert.equal(plan.creates.length,0);assert.equal(plan.blocked.length,5);
  const rendered=await fetch(store+'/oura-ring-5/gold');assert.equal(rendered.status,200);assert.match(rendered.headers.get('x-robots-tag')||'',/noindex/);const html=await rendered.text();assert.ok(html.includes('Integration fixture title'));assert.ok(!html.includes('Integration fixture review'));
  assert.ok(html.includes('aria-label="Gold overhead fixture"'));assert.ok(html.includes('<figcaption>Fixture caption</figcaption>'));
+ const silver=await fetch(store+'/oura-ring-5/silver');
+ assert.equal(silver.status,200);
+ const silverHtml=await silver.text();
+ assert.ok(silverHtml.includes('Reviewed silver fixture')&&silverHtml.includes('Content from Payload alone'));
+ assert.ok(silverHtml.includes('REVIEWED CMS CONTENT'));
+ assert.ok(!silverHtml.includes('Private silver review')&&!silverHtml.includes('Secret fixture keyword'));
  const variants=await json(admin+'/api/admin/catalog',{headers:auth});const variant=variants.rows.find(v=>v.sku==='OR5-GOLD-6');assert.ok(variant);
  await json(admin+'/api/admin/variants/OR5-GOLD-6',{method:'PATCH',headers:auth,body:JSON.stringify({revision:variant.revision,retail_price_cents:12345,stock_quantity:2,source_note:'Disposable CI price and stock fixture'})});
  const audit=await json(admin+'/api/admin/audit',{headers:readHeaders});
@@ -93,6 +99,11 @@ try{
  assert.ok((await pricedPage.text()).includes('Size 6, draft price $123.45'));
  const quote=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
  assert.equal(quote.draft_subtotal_cents,24690);assert.equal(quote.price_source,'postgresql-draft');assert.equal(quote.checkout_available,false);assert.equal(quote.inventory_verified,false);
+ const checkout=await json(store+'/api/checkout/preview',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({items:[{id:'gold',size:6,qty:2,price:1}],destination:{country:'US',state:'PA',postalCode:'19001'}})});
+ assert.equal(checkout.draft_subtotal_cents,quote.draft_subtotal_cents);
+ assert.equal(checkout.payment_available,false);
+ assert.equal(checkout.order_confirmed,false);
  const concurrentQuotes=await Promise.all(Array.from({length:12},()=>json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})})));
  for(const q of concurrentQuotes){
   assert.equal(q.draft_subtotal_cents,24690);

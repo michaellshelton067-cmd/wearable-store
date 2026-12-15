@@ -6,8 +6,8 @@ function baseURL(value){
  if(url.protocol!=='http:'||!/^([a-z0-9-]+\.)+railway\.internal$/.test(url.hostname)||!url.port||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw Error('Invalid private provider URL');
  return url;
 }
-async function readJSON(url,headers,fetchImpl){
- const r=await fetchImpl(url,{method:'GET',headers,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(3500)});
+async function readJSON(url,headers,fetchImpl,timeout=3500){
+ const r=await fetchImpl(url,{method:'GET',headers,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(timeout)});
  if(!r.ok)throw Error('Provider unavailable');
  const reader=r.body?.getReader();if(!reader)throw Error('Invalid provider response');
  let size=0,parts=[];while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>262144){await reader.cancel();throw Error('Provider response too large');}parts.push(value);}
@@ -65,10 +65,10 @@ async function medusa(env,fetchImpl){
   return {name:'Medusa',status:'connected_read_only',matched_variants:skus.size,expected_variants:knownSkus.size,complete_scan:d.count===d.products.length};
  }catch{return {name:'Medusa',status:'unavailable'};}
 }
-export async function readPayloadEditorial({env=process.env,fetchImpl=fetch}={}){
+export async function readPayloadEditorial({env=process.env,fetchImpl=fetch,timeout=3500}={}){
  if(!env.PAYLOAD_READER_KEY||!env.PAYLOAD_INTERNAL_URL)throw Error('CMS not connected');
  const url=new URL('/api/seo-pages',baseURL(env.PAYLOAD_INTERNAL_URL));url.searchParams.set('limit','100');url.searchParams.set('depth','0');
- const d=await readJSON(url,{Authorization:'readers API-Key '+env.PAYLOAD_READER_KEY},fetchImpl);
+ const d=await readJSON(url,{Authorization:'readers API-Key '+env.PAYLOAD_READER_KEY},fetchImpl,timeout);
  if(!Array.isArray(d.docs)||!Number.isInteger(d.totalDocs)||d.totalDocs!==d.docs.length||d.docs.length>6)throw Error('Invalid CMS snapshot');
  const known=new Set(catalog.map(v=>v.id)),seen=new Set();
  return d.docs.map(r=>{

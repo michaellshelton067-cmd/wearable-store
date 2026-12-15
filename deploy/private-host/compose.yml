@@ -80,6 +80,9 @@ services:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
       DRAFT_CATALOG_URL: http://draft-admin.railway.internal:8080/api/internal/catalog
+      PAYLOAD_INTERNAL_URL: http://payload.railway.internal:3001
+      PAYLOAD_READER_KEY: ${PAYLOAD_READER_KEY:?required}
+      STOREFRONT_BRAND_PROFILE: ${STOREFRONT_BRAND_PROFILE:-default}
     depends_on: [admin]
     ports: ["127.0.0.1:3180:3180"]
     restart: unless-stopped

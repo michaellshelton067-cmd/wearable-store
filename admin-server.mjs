@@ -35,7 +35,12 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  if(!isAllowedRequest(req.headers,host))return json(res,403,{error:'Private access only'});
 const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
  if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectDraftCatalog(await db.list()));
- if(path==='/api/internal/editorial'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectEditorial(await editorial.list(),await editorial.media.latest()));
+ if(path==='/api/internal/editorial'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true'){
+  const [pages,media,cms]=await Promise.all([
+   editorial.list(),editorial.media.latest(),readPayloadEditorial({timeout:1500}).catch(()=>[])
+  ]);
+  return json(res,200,projectEditorial(pages,media,cms));
+ }
  const role=adminRole(req.headers.authorization,runtime);
  if(!role)return json(res,401,{error:'Admin token required'});
  if(!canAccess(role,req.method,path))return json(res,403,{error:'Read-only session'});

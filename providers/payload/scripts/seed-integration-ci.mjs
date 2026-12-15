@@ -17,5 +17,9 @@ try{
  await payload.updateGlobal({slug:'brand-settings',overrideAccess:false,user:{...editor,collection:'editors'},data:{
   displayName:'Fixture Store',headline:'Fixture headline',description:'Fixture brand description',accent:'#123456',background:'#fedcba'
  }});
+ await payload.create({collection:'seo-pages',overrideAccess:false,user:{...editor,collection:'editors'},data:{
+  pageId:'silver',title:'Reviewed silver fixture',description:'Content from Payload alone',
+  keyword:'Secret fixture keyword',reviewNote:'Private silver review'
+ }});
  writeFileSync(join(tmpdir(),'wearable-ci-payload-key'),key,{mode:0o600});
 }finally{await payload.destroy();}

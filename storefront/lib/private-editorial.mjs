@@ -12,7 +12,8 @@ export function validateEditorial(data){
     typeof image.caption!=='string'||image.caption.length>240||
     !Number.isSafeInteger(image.revision)||image.revision<1))throw Error('Invalid product media');
   const artwork=image?{view:image.view,alt:image.alt,caption:image.caption,revision:image.revision}:null;
-  pages.set(p.id,{artwork,title:p.title,description:p.description,revision:p.revision});
+  const source=p.title===null?null:p.source==='payload'?'payload':'draft';
+  pages.set(p.id,{artwork,source,title:p.title,description:p.description,revision:p.revision});
  }
  return pages;
 }
