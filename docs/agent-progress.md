@@ -199,3 +199,7 @@ After 50aafa8. Reused private product_records, no schema changes. Language tab a
 ## 2026-12-15 | PROD-11 route reservations
 
 After e8f08d7. Added product_route and product_route_event, private preview of current and prior paths. Competing edits produced one winner. Legacy path retained, reserved names refused, earlier slug restored and all redirects resolve directly. Root 121, four catalog integrations including browser, native Medusa test passed. Reapply an owned previous slug at the current revision to roll back. This does not reroute storefront traffic. Private activation and rendered redirects open.
+
+## 2026-12-15 | PROD-12 metadata previews
+
+After a4b6b2a. Shared resolution for inherited, overridden and social fields, approximate mobile and desktop previews, escaped server head and duplicate metadata, copy and topic warnings across unarchived proposals. Root 123 and four catalog integrations passed. No migration, revert code to roll back. Next.js rendered parity and review of active localized pages remain open.

@@ -1,3 +1,4 @@
+import {metadataChecks,renderedMetadata} from './product-metadata.mjs';
 import {reserveRoute,routesFor,routePath} from './product-routes.mjs';
 import {assetRequest,galleryValid} from './product-assets.mjs';
 import {observeStock} from './product-stock.mjs';
@@ -80,7 +81,7 @@ export function productWorkspace(pool,transaction) {
       const {locale,content}=patch.translation;
       const prior=row.fields.translations?.[locale]?.content||{};
       for(const key of new Set([...Object.keys(prior),...Object.keys(content)])){
-        if(prior[key]!==content[key]&&['title','meta','slug','topic','secondary','intent'].includes(key))check(actor.can('seo'));
+        if(prior[key]!==content[key]&&['title','meta','slug','topic','secondary','intent','socialTitle','socialDescription'].includes(key))check(actor.can('seo'));
       }
       const ids=content.related?.split(',').map(s=>s.trim()).filter(Boolean)||[];
       if(ids.length){
@@ -211,6 +212,8 @@ export function productWorkspace(pool,transaction) {
     list:(actor,params)=>searchProducts(pool,actor,params),
     read:async(id,actor)=>{
       const row=visible(await detail(pool,id,actor),actor);
+      row.overlap=await metadataChecks(pool,row);
+      row.head=renderedMetadata(row.fields);
       row.routes=await routesFor(pool,id);
       row.inventory=await observeStock(pool,row).catch(()=>null);
       if(actor.can('price')){

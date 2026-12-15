@@ -1,3 +1,4 @@
+import {resolveMetadata} from './product-metadata.mjs';
 import {priceError} from './price-rules.mjs';
 import {matrixError} from './variant-rules.mjs';
 export const groups={
@@ -5,14 +6,15 @@ export const groups={
   Content:{summary:'Short description',intro:'Introduction',features:'Features',description:'Description',specs:'Specifications',box:'Box contents',compatibility:'Compatibility',sizing:'Sizing',delivery:'Delivery',returns:'Warranty and returns',faq:'FAQ',comparison:'Comparison'},
   Shipping:{width:'Width (mm)',height:'Height (mm)',length:'Length (mm)',weight:'Weight (g)',shipping:'Shipping profile'},
   Attributes:{attributes:'Typed attributes (one name|type|value per line, type text, number or boolean)'},
+  Social:{socialTitle:'Social title',socialDescription:'Social description'},
   SEO:{topic:'Primary topic',secondary:'Secondary topics',intent:'Search intent',title:'Title override',meta:'Description override'}
 };
 export const permissions={
   ...Object.fromEntries(Object.entries(groups).flatMap(([group,items])=>Object.keys(items).map(key=>[key,
-    ({General:'commerce',Content:'content',Shipping:'commerce',Attributes:'commerce',SEO:'seo'})[group]]))),
+    ({General:'commerce',Content:'content',Shipping:'commerce',Attributes:'commerce',Social:'seo',SEO:'seo'})[group]]))),
   translation:'content',gallery:'media',prices:'price',variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
 };
-export const localizedFields={name:'Name / H1',slug:'Handle',...groups.Content,...groups.SEO,related:'Related product IDs (comma separated)'};
+export const localizedFields={name:'Name / H1',slug:'Handle',...groups.Content,...groups.SEO,...groups.Social,related:'Related product IDs (comma separated)'};
 export function translationError(input){
   if(!input||typeof input.locale!=='string'||!/^[a-z]{2}(-[A-Z]{2})?$/.test(input.locale)||
     Object.keys(input).some(k=>!['locale','content'].includes(k))||!input.content||Array.isArray(input.content)||
@@ -78,7 +80,7 @@ export function inspect(fields){
       }
     }
   }
-  const title=fields.title||fields.name,description=fields.meta||fields.summary||fields.description;
+  const {title,description}=resolveMetadata(fields);
   if(!title)issue('name','Title unresolved','Enter the product name','blocker');
   if(!description)issue('summary','Description unresolved','Add a short factual summary','blocker');
   for(const key of ['topic','intent','slug','specs','delivery','returns'])if(!fields[key])issue(key,'Missing '+key,'Complete this field for review');

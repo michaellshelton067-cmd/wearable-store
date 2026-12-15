@@ -1,3 +1,4 @@
+import {resolveMetadata,searchPreview} from '/product-metadata.mjs';
 import {groups,inspect,localizedFields} from './product-rules.mjs';
 
 export function productEditor({api,node,$,refresh}){
@@ -280,7 +281,14 @@ export function productEditor({api,node,$,refresh}){
       const data=values(),report=inspect(data);
       inspector.replaceChildren(node('h4','Search preview'),node('strong',report.title||'Title missing'),
         node('p',report.description||'Description missing'));
-      for(const issue of report.issues){
+      const metadata=resolveMetadata(data);
+      inspector.append(node('p','Inherited ? '+metadata.inheritedTitle+' ? '+metadata.inheritedDescription));
+      for(const device of ['desktop','mobile']){
+        const sample=searchPreview(data,device);
+        inspector.append(node('h4','Approximate '+device+' result'),node('strong',sample.title),node('p',sample.description));
+      }
+      inspector.append(node('h4','Social preview'),node('strong',metadata.socialTitle),node('p',metadata.socialDescription));
+      for(const issue of [...report.issues,...(id?row.overlap?.en||[]:[])]){
         const field=controls.get(issue.field);
         inspector.append(button(issue.severity+' · '+issue.reason+' — '+issue.remedy,()=>{
           if(field){field.select();field.input.focus();}else if(issue.field==='translation')localeTab.click();else if(issue.field==='prices')priceTab.click();else matrixTab.click();
