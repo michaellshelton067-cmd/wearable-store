@@ -1,4 +1,5 @@
 import 'server-only';
+import {manualEnabled,manualOffers,chooseManual} from '../../src/manual-methods.mjs';
 import {cookies} from 'next/headers';
 import pg from 'pg';
 import {customerLoginHandler,customerLogout} from '../../src/customer-auth-http.mjs';
@@ -57,8 +58,11 @@ export async function accountState(includeOrders=false){
   const record=await readCustomerSession({token},sessions);
   if(!includeOrders)return {state:'signed-in'};
   const accessToken=decryptProviderToken(token,record);
-  const orders=await identityProvider.orders({accessToken,customerId:record.customerId});
-  return {state:'signed-in',orders};
+  const includeId=manualEnabled(process.env);
+  const orders=await identityProvider.orders({accessToken,customerId:record.customerId,includeId});
+  let offers=[];
+  if(includeId)try{offers=await manualOffers(sandboxPool(),record.customerId,orders);}catch{offers=null;}
+  return {state:'signed-in',orders,offers};
  }catch(error){
   return {state:error.message==='Authentication required'?'guest':'unavailable'};
  }
@@ -71,4 +75,17 @@ export async function paymentCustomer(request){
  const {customerId}=await readCustomerSession({token:await cookieToken()},sessions);
  if(!customerId||!await rateLimiter.allow('payment:'+customerId))throw Error('Unavailable');
  return {customerId,origin:allowedOrigin};
+}
+
+export async function manualOrderChoice(request,number,method,revision){
+ if(!manualEnabled(process.env))throw Error('Disabled');
+ const {customerId}=await paymentCustomer(request);
+ const {sessions,identityProvider,pool}=accountServices();
+ const token=await cookieToken();
+ const record=await readCustomerSession({token},sessions);
+ if(customerId!==record.customerId)throw Error('Invalid session');
+ const orders=await identityProvider.orders({accessToken:decryptProviderToken(token,record),customerId,includeId:true});
+ const matches=orders.filter(order=>order.number===number);
+ if(matches.length!==1)throw Error('Order unavailable');
+ return chooseManual(pool,customerId,matches[0],method,revision);
 }

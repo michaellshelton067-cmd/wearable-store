@@ -5,7 +5,7 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | Phase | Existing evidence | Remaining work |
 |---|---|---|
 | PAY-01 | Admin AES-GCM vault, Stripe account and PayPal app checks, masked rotation, role history | Managed sandbox path implemented locally below. External verification pending. No live credential storage or activation |
-| PAY-02 | Stripe hosted Payment Element, Express Checkout and automatic methods, PayPal redirect | Display order, title, description and express control added. Still need icons, instructions, native eligibility evidence including installments and Pay Later, manual methods |
+| PAY-02 | Stripe hosted Payment Element, Express Checkout and automatic methods, PayPal redirect | Display order, title, description and express control added. Manual instructions and built-in icons available on existing eligible orders. Need live sandbox eligibility evidence for installments and Pay Later, plus verified manual collection |
 | PAY-03 | Latest 50 payments, 10 events, local lookup command | Filters, paging, detail, order links, lifecycle actions, complete sanitized logs and CSV |
 | PAY-04 | Full provider refund command, bounded CI ledger | Provider partial and line refunds, alternate destinations, staff limits, reasons, approvals, credit notes, restocking |
 | PAY-05 | Native Medusa test orders and separate sandbox attempts | Authoritative order binding, native authorization, capture, cancel and refund synchronization, async recheck and reservation idempotency |
@@ -41,3 +41,13 @@ Local regression requires Node 22, a disposable GATEWAY_TEST_URL on 127.0.0.1 wi
 ## Public repository review
 
 A limited pattern scan of the tracked tree and locally reachable git history found no matches for long Stripe live keys, common GitHub tokens, private key headers or AWS access key IDs. This does not clear other secret formats, artifacts, remote refs or logs. Fourteen baseline files contained the client name or matching text, including concept pages, metadata, tests, fixtures and a dependency lock. No tracked common raster or video files were found in the initial extension check. Client rights and embedded content still require review. All workflow runner declarations inspected use ubuntu-latest. Three preservation or synchronization workflows can write and push branch contents. Some actions use a moving major tag. Hosted CI remains off.
+
+## PAY-02 manual preferences
+
+PAY-01 implementation 27d3b25 passed local database, gateway admin and checkout browser checks with simulated provider accounts. No external account acceptance. The connected Medusa suite covered native commerce separately. Priority and spec commit 498428e.
+
+With admin-managed settings enabled, the Installed gateways page offers bank transfer, cash on delivery and checks. Each defaults off. Configure synthetic titles, descriptions, built-in icons and plain-text instructions. Never enter real banking data. Versions preserve the instructions for prior selections. Restoring an earlier configuration creates a new revision.
+
+The private /orders page offers enabled choices only for an owned Medusa order that is pending, not paid and not fulfilled. The API rereads the authenticated Medusa order before saving. A single immutable choice per order prevents simultaneous conflicting selections. This records an unpaid preference only. It does not grant credit, collect cash, replace a Medusa payment session, reserve inventory or authorize shipment. The separate operator receipt and native payment synchronization work remains open.
+
+On the shared disposable database, checkout needs read access to wearable_draft.manual_method_versions and select and insert on wearable_draft.manual_choices. Use the same sandbox and customer gates as PAY-01. Run node --test tests/manual-methods.integration.mjs with GATEWAY_TEST_URL and the browser check above. The connected rehearsal uses scripts/verify-manual-orders.mjs with the existing local connected-suite variables, migrated disposable customer database and built storefront and Medusa. It restores the prior method configuration after the test.

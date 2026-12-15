@@ -20,3 +20,10 @@ button:disabled{opacity:.55;cursor:default}
 #connections button,#gateway-options button{margin:4px}
 #gateway-options input[type=checkbox]{justify-self:start;width:20px;height:20px}
 #gateway-options p,#gateway-setup p,#gateway-versions{overflow-wrap:anywhere}
+#manual-settings fieldset{min-width:0}
+#manual-settings details{padding:12px 0;border-bottom:1px solid #dde4de}
+#manual-settings summary{cursor:pointer;font-weight:600}
+#manual-settings .fields{margin-top:10px}
+#manual-settings input,#manual-settings select{min-width:0;width:100%}
+#manual-settings input[type=checkbox]{width:20px;height:20px}
+#manual-settings button{margin-top:10px}

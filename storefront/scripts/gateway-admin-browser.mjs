@@ -71,6 +71,15 @@ try{
  page.once('dialog',d=>d.accept());
  await saved('Restore revision '+before.revision);
  assert.deepEqual((await checkoutGateway(pool,config)).gateway.methods,before.configuration.map(x=>x.provider));
+ await page.locator('#manual-settings details').first().locator('summary').click();
+ await page.check('[name=bank-enabled]');
+ await page.fill('[name=bank-instructions]','Use test payments only');
+ await page.getByRole('button',{name:'Save manual methods'}).click();
+ await page.getByText('Manual payment settings saved.',{exact:true}).waitFor();
+ await page.locator('#manual-settings details').first().locator('summary').click();
+ assert.ok(await page.isChecked('[name=bank-enabled]'));
+ assert.equal(await page.inputValue('[name=bank-instructions]'),'Use test payments only');
+ console.log('Manual method changes persisted in the admin');
  console.log('Gateway setup pages, reader denial, sandbox presentation, ordering and rollback passed with synthetic accounts');
 }finally{
  await browser?.close();

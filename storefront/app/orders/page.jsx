@@ -1,10 +1,11 @@
+import ManualPayment from './manual.jsx';
 import Link from 'next/link';
 import {accountState} from '../../lib/customer-account.mjs';
 export const dynamic='force-dynamic';
 export const metadata={title:'Your orders',robots:{index:false,follow:false}};
 
 export default async function Orders(){
- const {state,orders}=await accountState(true);
+ const {state,orders,offers}=await accountState(true);
  return <section className="collection">
   <h1>Your orders</h1>
   {state==='disabled'?<p>Order history is disabled in this preview.</p>:
@@ -16,7 +17,9 @@ export default async function Orders(){
     <p>Order status {order.status.replaceAll('_',' ')}</p>
     <p>Payment {order.payment.replaceAll('_',' ')}</p>
     <p>Fulfillment {order.fulfillment.replaceAll('_',' ')}</p>
+    {offers?.find(item=>item.number===order.number)&&<ManualPayment offer={offers.find(item=>item.number===order.number)}/>}
    </article>)}</>}
+  {offers===null&&<p role="status">Manual payment methods unavailable.</p>}
   <Link prefetch={false} href="/account">{state==='guest'?'Sign in':'Your account'}</Link>
  </section>;
 }

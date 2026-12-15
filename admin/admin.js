@@ -162,11 +162,12 @@ function paymentConnection(row,enabled,managed){
 }
 async function loadPayments(message=''){
  const status=$('payment-status');
- for(const id of ['connections','payment-history','gateway-nav','gateway-setup','gateway-options','gateway-versions'])$(id).replaceChildren();
+ for(const id of ['connections','payment-history','gateway-nav','gateway-setup','gateway-options','gateway-versions','manual-settings'])$(id).replaceChildren();
  try{
   const data=await api('payments');
   status.textContent=message||(!data.enabled?'Connection changes require PostgreSQL and a configured vault key.':'Sandbox only');
   renderGatewaySettings(data);
+  if(data.settings&&!location.pathname.match(/\/(paypal|stripe)$/))await loadManualMethods();
   $('payment-history').replaceChildren(...data.history.map(h=>node('p',new Date(h.created_at).toLocaleString()+' / '+h.actor+' / '+h.provider+' / '+h.action+' / revision '+h.revision)));
  }catch{status.textContent='Payment status unavailable.';}
 }
@@ -330,3 +331,54 @@ function renderGatewaySettings({settings,providers,enabled}){
 addEventListener('popstate',()=>{
  if(!$('workspace').hidden)loadPayments();
 });
+
+async function loadManualMethods(message=''){
+ const target=$('manual-settings');
+ target.replaceChildren(node('h3','Manual payment methods'),node('p','For existing pending Medusa orders only. Customer choices never mark an order paid. Use synthetic instructions only.'));
+ const status=node('p',message);status.setAttribute('role','status');target.append(status);
+ try{
+  const {revision,methods,choices,history}=await api('payments/manual');
+  const labels={bank:'Bank transfer',cod:'Cash on delivery',check:'Check'};
+  const form=node('form');
+  const inputFields=node('fieldset');inputFields.disabled=readOnly;
+  form.append(inputFields);
+  for(const entry of methods){
+   const details=node('details');
+   details.append(node('summary',labels[entry.id]+' / '+(entry.enabled?'Enabled':'Disabled')));
+   const fields=node('div',undefined,'fields');
+   for(const [key,labelText] of [['enabled','Offer on unpaid orders'],['title','Title'],['icon','Icon'],['description','Description'],['instructions','Instructions after selection']]){
+    const label=node('label',labelText);
+    const input=node(key==='instructions'?'textarea':key==='icon'?'select':'input');
+    input.name=entry.id+'-'+key;
+    if(key==='icon')for(const [id,text] of Object.entries({...labels,none:'None'}))input.add(new Option(text,id));
+    if(key==='enabled'){input.type='checkbox';input.checked=entry[key];}
+    else{input.value=entry[key];input.maxLength=key==='title'?60:key==='description'?200:500;}
+    input.oninput=()=>{entry[key]=key==='enabled'?input.checked:input.value;};
+    label.append(input);fields.append(label);
+   }
+   details.append(fields);inputFields.append(details);
+  }
+  async function submit(input){
+   inputFields.disabled=true;
+   try{
+    await api('payments/manual',{method:'POST',body:JSON.stringify({revision,...input})});
+    await loadManualMethods('Manual payment settings saved.');
+   }catch(error){status.textContent=error.message;inputFields.disabled=readOnly;}
+  }
+  if(!readOnly)inputFields.append(node('button','Save manual methods'));
+  form.onsubmit=e=>{e.preventDefault();submit({methods});};
+  target.append(form);
+  const changes=node('details');
+  changes.append(node('summary','Manual settings history'));
+  for(const version of history){
+   const item=node('p','Revision '+version.revision+' / '+new Date(version.created_at).toLocaleString()+' / Enabled: '+(version.methods.filter(m=>m.enabled).map(m=>m.title).join(', ')||'none'));
+   if(!readOnly&&version.revision!==revision)item.append(actionButton('Restore '+version.revision,()=>{
+    if(confirm('Restore the earlier method instructions and availability for future selections?'))submit({restore:version.revision});
+   }));
+   changes.append(item);
+  }
+  target.append(changes,node('h4','Recent manual selections'));
+  if(!choices.length)target.append(node('p','No manual selections recorded.'));
+  for(const row of choices)target.append(node('div','Order #'+row.order_number+' / '+labels[row.method]+' / revision '+row.revision+' / '+new Date(row.created_at).toLocaleString(),'event'));
+ }catch{status.textContent='Manual methods unavailable.';}
+}

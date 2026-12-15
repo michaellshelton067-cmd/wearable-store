@@ -18,7 +18,7 @@ export function medusaCustomerIdentity({baseUrl,publishableKey,fetchImpl=fetch})
   });
   if(!created.ok)throw Error('Registration unavailable');
  },
- async orders({customerId,accessToken}){
+ async orders({customerId,accessToken,includeId=false}){
   const url=new URL('/store/orders',base);
   url.searchParams.set('fields','id,display_id,customer_id,status,fulfillment_status,payment_status');
   url.searchParams.set('limit','50');
@@ -30,7 +30,7 @@ export function medusaCustomerIdentity({baseUrl,publishableKey,fetchImpl=fetch})
    if(!customerId||order.customer_id!==customerId||!Number.isSafeInteger(order.display_id)||
       ![order.status,order.payment_status,order.fulfillment_status].every(s=>typeof s==='string'&&/^[a-z_]{1,48}$/.test(s)))
     throw Error('Order unavailable');
-   return {number:order.display_id,status:order.status,payment:order.payment_status,fulfillment:order.fulfillment_status};
+   return {...(includeId?{id:order.id}:{}),number:order.display_id,status:order.status,payment:order.payment_status,fulfillment:order.fulfillment_status};
   });
  },
  async verifyCredentials({email,password}){

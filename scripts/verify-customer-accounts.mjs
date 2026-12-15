@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
-export async function verifyCustomerAccounts({medusaEnv,customerDatabase}){
+export async function verifyCustomerAccounts({medusaEnv,customerDatabase,manualRevision}){
  const connection=new URL(customerDatabase);
  if(process.env.CI!=='true'||process.env.STACK_CI_TEST!=='true'||process.env.RAILWAY_ENVIRONMENT_ID||
     connection.hostname!=='127.0.0.1'||connection.username!=='ci'||connection.pathname!=='/wearable_catalog')
@@ -26,6 +26,7 @@ export async function verifyCustomerAccounts({medusaEnv,customerDatabase}){
   await fixture('setup');
   server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3181'],{
    cwd:'storefront',stdio:'inherit',env:{...process.env,NODE_ENV:'production',CUSTOMER_AUTH_ENABLED:'true',
+    ...(manualRevision?{PAYMENT_SETTINGS_SOURCE:'admin',CHECKOUT_SANDBOX_ENABLED:'true',PAYMENTS_SANDBOX_ENABLED:'true'}:{}),
     CUSTOMER_DATABASE_URL:customerDatabase,CUSTOMER_ALLOWED_ORIGIN:origin,MEDUSA_CUSTOMER_URL:'http://127.0.0.1:9000',
     MEDUSA_PUBLISHABLE_KEY:readFileSync(file,'utf8')}
   });
@@ -58,7 +59,25 @@ export async function verifyCustomerAccounts({medusaEnv,customerDatabase}){
   const owner=await session('register',email);
   const other=await session('register','other-'+email);
   await fixture('order');
-  assert.match(await orders(owner),/Order #/);
+  const ownerPage=await orders(owner);
+  assert.match(ownerPage,/Order #/);
+  if(manualRevision){
+   const number=ownerPage.match(/Order #(?:<!-- -->)?(\d+)/)?.[1];
+   assert.ok(number,'Missing Medusa order number');
+   assert.match(ownerPage,/Test transfer/);
+   const choose=(cookie,method,source=origin)=>fetch(origin+'/api/checkout/manual?order='+number+'&method='+method+'&revision='+manualRevision,{
+    method:'POST',headers:{cookie,origin:source},signal:AbortSignal.timeout(30000)});
+   assert.equal((await choose(other,'bank')).status,403);
+   assert.equal((await choose(owner,'bank','https://other.example')).status,403);
+   assert.equal((await choose(owner,'check')).status,403);
+   assert.equal((await choose(owner,'bank')).status,200);
+   assert.equal((await choose(owner,'bank')).status,200);
+   assert.equal((await choose(owner,'cod')).status,403);
+   const confirmed=await orders(owner);
+   assert.match(confirmed,/Synthetic transfer instructions/);
+   assert.match(confirmed,/Payment (?:<!-- -->)?not paid/);
+   console.log('Owned unpaid Medusa order, manual selection, foreign denial and replay verified');
+  }
   const empty=await orders(other);
   assert.match(empty,/No orders found/);
   assert.doesNotMatch(empty,/Order #/);

@@ -96,3 +96,18 @@ CREATE TABLE IF NOT EXISTS wearable_draft.gateway_revisions (
  action text NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS wearable_draft.manual_method_versions (
+ revision integer PRIMARY KEY,
+ methods jsonb NOT NULL,
+ actor text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS wearable_draft.manual_choices (
+ order_id text PRIMARY KEY,
+ customer_id text NOT NULL,
+ order_number bigint NOT NULL,
+ method text NOT NULL CHECK(method IN ('bank','cod','check')),
+ revision integer NOT NULL REFERENCES wearable_draft.manual_method_versions(revision),
+ created_at timestamptz NOT NULL DEFAULT now()
+);

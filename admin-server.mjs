@@ -76,6 +76,13 @@ const asset=screen?['index.html','text/html; charset=utf-8']:path==='/customers.
    return json(res,503,{error:'Customer storage unavailable'});
   }
  }
+ if(path==='/api/admin/payments/manual'){
+  if(!stores.manual||process.env.PAYMENT_SETTINGS_SOURCE!=='admin')return json(res,503,{error:'Managed payments required'});
+  try{
+   if(req.method==='GET')return json(res,200,await stores.manual.overview());
+   if(req.method==='POST')return json(res,200,await stores.manual.save(await body(req)));
+  }catch(error){return error.message==='Revision conflict'?json(res,409,{error:'Refresh to see updated methods.'}):json(res,422,{error:'Check titles, instructions and manual settings.'});}
+ }
  if(path==='/api/admin/payments/settings'&&req.method==='POST'){
   if(!stores.payments)return json(res,503,{error:'PostgreSQL required'});
   try{return json(res,200,await stores.payments.settings(await body(req)));}
