@@ -28,7 +28,7 @@ export function productEditor({api,node,$,refresh}){
       group.append(node('legend',name));
       group.hidden=name!=='General';
       const select=()=>{
-        for(const section of form.querySelectorAll('fieldset'))section.hidden=section!==group;
+        for(const section of form.querySelectorAll(':scope > fieldset'))section.hidden=section!==group;
         for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===current));
       };
       const current=button(name,select);
@@ -51,7 +51,7 @@ export function productEditor({api,node,$,refresh}){
     matrix.hidden=true;
     matrix.append(node('legend','Variants'),node('p','One option per line, for example Size=100g. Use the same option names throughout.'));
     const matrixTab=button('Variants',()=>{
-      for(const group of form.querySelectorAll('fieldset'))group.hidden=group!==matrix;
+      for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==matrix;
       for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===matrixTab));
     });
     nav.append(matrixTab);form.append(matrix);
@@ -85,10 +85,61 @@ export function productEditor({api,node,$,refresh}){
     }
     if(!id)matrix.append(button('Add variant',()=>{addVariant();form.oninput();}));
     if(id)for(const variant of original.variants||[])addVariant(variant);
+    const pricing=node('fieldset'),offers=[];
+    pricing.hidden=true;
+    pricing.append(node('legend','Pricing ? integer minor units'));
+    const priceTab=button('Pricing',()=>{
+      for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==pricing;
+      for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===priceTab));
+    });
+    nav.append(priceTab);form.append(pricing);
+    if(!id||!row.pricing)pricing.append(node('p',!id?'Save native variants first.':'Native prices unavailable or pricing grant required.'));
+    else {
+      const {prices,regions,lists}=row.pricing;
+      for(const variant of original.variants||[]){
+        const native=prices.filter(p=>p.id===variant.id);
+        const group=node('fieldset');group.append(node('legend',variant.sku));
+        const conflict=row.pricing.discrepancies.find(d=>d.id===variant.id);
+        if(conflict)group.append(node('p','Blocked ? verify native price against private quote of '+conflict.amount+' USD cents.'));
+        for(const p of native)group.append(node('p',[p.currency,p.amount??'Unverified',p.region,p.list,p.restricted?'Restricted':''].filter(x=>x!=null).join(' ')));
+        const proposals=original.prices?.filter(p=>p.id===variant.id)||[];
+        for(const prior of proposals.length?proposals:[{}]){
+          const controls={};
+          for(const key of ['currency','region','list','amount','compare','cost','free']){
+            const label=node('label',key==='free'?'Explicitly allow a free product':key);
+            const choices=key==='currency'?[...new Set(regions.map(r=>r.currency_code.toUpperCase()))]:
+              key==='region'?regions:key==='list'?lists:null;
+            const input=node(choices?'select':'input');
+            if(choices){
+              if(key!=='currency')input.add(new Option('Base',''));
+              for(const option of choices)input.add(new Option(option.name||option.title||option,option.id||option));
+              if(prior[key])input.value=prior[key];
+            }else if(key==='free'){input.type='checkbox';input.checked=!!prior.free;}
+            else{input.type='number';input.min='0';input.value=prior[key]??'';}
+            controls[key]=input;label.append(input);group.append(label);
+          }
+          const diff=node('p');group.append(diff);
+          offers.push(()=>{
+            const price={id:variant.id};
+            for(const [key,input] of Object.entries(controls)){
+              if(key==='free'){if(input.checked)price.free=true;}
+              else if(input.value)price[key]=input.type==='number'?Number(input.value):input.value;
+            }
+            const before=native.filter(p=>p.currency===price.currency&&!p.restricted&&
+              p.region===(price.region||null)&&p.list===(price.list||null));
+            diff.textContent='Native '+(before.length===1?before[0].amount??'unknown':'unknown')+' ? proposed '+(price.amount??'unchanged');
+            return price.amount===undefined?null:price;
+          });
+        }
+        pricing.append(group);
+      }
+    }
     function values(){
       const data=Object.fromEntries([...controls].filter(([,c])=>c.input.value.trim()).map(([key,{input}])=>
         [key,input.type==='number'?Number(input.value):input.value.trim()]));
       if(records.length)data.variants=records.map(read=>read());
+      const proposals=offers.map(read=>read()).filter(Boolean);
+      if(proposals.length)data.prices=proposals;
       return data;
     }
     const reason=node('input'),label=node('label','Reason for change');
@@ -102,7 +153,7 @@ export function productEditor({api,node,$,refresh}){
       for(const issue of report.issues){
         const field=controls.get(issue.field);
         inspector.append(button(issue.severity+' · '+issue.reason+' — '+issue.remedy,()=>{
-          if(field){field.select();field.input.focus();}else matrixTab.click();
+          if(field){field.select();field.input.focus();}else if(issue.field==='prices')priceTab.click();else matrixTab.click();
         }));
       }
     }

@@ -13,7 +13,7 @@ export async function searchProducts(pool,actor,params) {
         min(coalesce(v.retail_price_cents,v.reference_price_cents)) low,
         max(coalesce(v.retail_price_cents,v.reference_price_cents)) high,
         bool_or(v.gtin IS NULL) missing_identifier,
-        bool_or(strpos(lower(i.sku),lower($2))>0 OR strpos(v.gtin,$2)>0) variant_hit,
+        bool_or(strpos(lower(i.sku),lower($2))>0 OR strpos(v.gtin,$2)>0 OR strpos(lower(k.proposed_sku),lower($2))>0 OR strpos(k.gtin,$2)>0) variant_hit,
         array_remove(ARRAY[
           CASE WHEN coalesce(d.fields->>'topic','')='' THEN 'Missing topic' END,
           CASE WHEN coalesce(d.fields->>'description','')='' THEN 'Missing description' END,
@@ -23,6 +23,7 @@ export async function searchProducts(pool,actor,params) {
       FROM wearable_draft.product_identity p
       LEFT JOIN wearable_draft.product_proposal d ON d.id=p.product_id
       LEFT JOIN wearable_draft.variant_identity i ON i.product_id=p.product_id
+      LEFT JOIN wearable_draft.variant_proposal_key k ON k.variant_id=i.variant_id
       LEFT JOIN wearable_draft.variants v ON v.sku=i.sku
       WHERE ($1::text[] IS NULL OR p.product_id=ANY($1))
       GROUP BY p.product_id,d.id

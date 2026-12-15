@@ -1,3 +1,4 @@
+import {priceError} from './price-rules.mjs';
 import {matrixError} from './variant-rules.mjs';
 export const groups={
   General:{name:'Name / H1',slug:'Handle',brand:'Brand',vendor:'Vendor',category:'Category',collections:'Collections',tags:'Tags',type:'Physical product type'},
@@ -9,7 +10,7 @@ export const groups={
 export const permissions={
   ...Object.fromEntries(Object.entries(groups).flatMap(([group,items])=>Object.keys(items).map(key=>[key,
     ({General:'commerce',Content:'content',Shipping:'commerce',Attributes:'commerce',SEO:'seo'})[group]]))),
-  variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
+  prices:'price',variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
 };
 export function inspect(fields){
   const issues=[];
@@ -17,6 +18,11 @@ export function inspect(fields){
     issues.push({version:1,field,reason,remedy,severity,owner:permissions[field],evidence:String(fields[field]??'').length});
   }
   for(const [key,value] of Object.entries(fields)){
+    if(key==='prices'){
+      const error=priceError(value);
+      if(error)issue(key,error,'Correct the pricing rows','blocker');
+      continue;
+    }
     if(key==='variants'){
       const error=matrixError(value);
       if(error)issue(key,error,'Correct the variant matrix','blocker');

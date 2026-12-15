@@ -1,3 +1,4 @@
+import {priceContext,validPriceScope} from './product-pricing.mjs';
 import {inspect,permissions} from '../admin/product-rules.mjs';
 import {nativeDraft} from './native-product.mjs';
 import {searchProducts} from './product-search.mjs';
@@ -57,7 +58,7 @@ export function productWorkspace(pool,transaction) {
   }
   function visible(row,actor) {
     const fields={...row.fields};
-    if (!actor.can('price')) delete fields.cost;
+    if (!actor.can('price')) {delete fields.cost;delete fields.prices;}
     return {...row,fields};
   }
   async function save(c,id,actor,input) {
@@ -72,6 +73,11 @@ export function productWorkspace(pool,transaction) {
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
     const row=await detail(c,id,actor,true);
     check(row.revision===revision && row.status==='draft',409,'Revision conflict. Reload the product.');
+    if(patch?.prices){
+      const context=await priceContext(row).catch(()=>null);
+      check(context,503,'Native price verification unavailable');
+      check(validPriceScope(row,context,patch.prices),422,'Invalid native price scope');
+    }
     if(patch?.variants){
       await c.query('SELECT pg_advisory_xact_lock(784211003)');
       const {rows}=await c.query('SELECT variant_id FROM wearable_draft.variant_identity WHERE product_id=$1',[id]);
@@ -111,13 +117,13 @@ export function productWorkspace(pool,transaction) {
   async function create(actor,input){
     check(actor.can('commerce')&&!actor.scope);
     validate(actor,input);
-    check(input.revision===0 && input.patch.name && !input.action,422,'Name required');
+    check(input.revision===0 && !input.patch.prices && input.patch.name && !input.action,422,'Name required');
     const {operation}=input;
     if(input.source){
       const original=await detail(pool,input.source,actor);
       check(input.sourceRevision===original.revision,409,'Source revision changed');
       const copy=Object.fromEntries(Object.entries(original.fields).filter(([key])=>
-        actor.can(fields.get(key))&&!['cost','slug','alt','variants'].includes(key)));
+        actor.can(fields.get(key))&&!['cost','slug','alt','variants','prices'].includes(key)));
       input={...input,patch:{...copy,...input.patch}};
       validate(actor,input);
     }
@@ -154,7 +160,21 @@ export function productWorkspace(pool,transaction) {
   return {
     create,
     list:(actor,params)=>searchProducts(pool,actor,params),
-    read:async(id,actor)=>visible(await detail(pool,id,actor),actor),
+    read:async(id,actor)=>{
+      const row=visible(await detail(pool,id,actor),actor);
+      if(actor.can('price')){
+        row.pricing=await priceContext(row).catch(()=>null);
+        if(row.pricing){
+          const {rows}=await pool.query(`SELECT i.variant_id id,coalesce(v.retail_price_cents,v.reference_price_cents) amount
+            FROM wearable_draft.variant_identity i JOIN wearable_draft.variants v USING(sku) WHERE product_id=$1`,[id]);
+          row.pricing.discrepancies=rows.filter(r=>{
+            const base=row.pricing.prices.filter(p=>p.currency==='USD'&&p.id===r.id&&!p.region&&!p.list&&!p.restricted);
+            return base.length!==1||base[0].amount!==r.amount;
+          });
+        }
+      }
+      return row;
+    },
     save:(id,actor,input)=>transaction(pool,c=>save(c,id,actor,input))
   };
 }

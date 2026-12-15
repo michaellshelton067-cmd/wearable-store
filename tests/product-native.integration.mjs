@@ -4,6 +4,9 @@ import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {randomUUID,randomBytes} from 'node:crypto';
 import pg from 'pg';
+import {projectDraftCatalog} from '../src/catalog-projection.mjs';
+import {applyPrivatePrices,validateProjection} from '../storefront/lib/private-catalog.mjs';
+import {quote} from '../storefront/lib/catalog.mjs';
 import {openPostgresDrafts} from '../src/postgres-drafts.mjs';
 
 test('Medusa native drafts are private and retry safe',{timeout:300000},async()=>{
@@ -19,6 +22,7 @@ test('Medusa native drafts are private and retry safe',{timeout:300000},async()=
   db.pathname='/wearable_product_ci';
   const stores=await openPostgresDrafts(db.href);
   process.env.MEDUSA_INTERNAL_URL='http://127.0.0.1:9095';
+  process.env.MEDUSA_INTERNAL_READ_TOKEN=randomBytes(32).toString('hex');
   process.env.MEDUSA_PRODUCT_DRAFT_TOKEN=randomBytes(32).toString('hex');
   const server=spawn(process.execPath,['../../node_modules/@medusajs/cli/cli.js','start','--host','127.0.0.1'],{
     cwd:'providers/medusa/.medusa/server',env:{...process.env,NODE_ENV:'production',PORT:'9095'},stdio:'ignore'});
@@ -31,6 +35,25 @@ test('Medusa native drafts are private and retry safe',{timeout:300000},async()=
     const response=await fetch(process.env.MEDUSA_INTERNAL_URL+'/internal/product-drafts',{method:'POST'});
     assert.equal(response.status,403);
     const actor={id:'test',can:()=>true,scope:null};
+    const projection=projectDraftCatalog(await stores.db.list());
+    const privatePrices=validateProjection(projection);
+    const mapped=await stores.products.list(actor,new URLSearchParams({q:'OR5-'}));
+    let compared=0,drift=0;
+    for(const record of mapped.rows){
+      const product=await stores.products.read(record.id,actor);
+      assert.ok(product.pricing,'Native pricing missing');
+      for(const variant of product.fields.variants){
+        const line=projection.variants.find(r=>r.sku===variant.sku);
+        const result=applyPrivatePrices(quote([{id:line.id,size:line.size,qty:1}]),privatePrices);
+        assert.equal(result.draft_subtotal_cents,line.draft_price_cents??line.reference_price_cents);
+        const base=product.pricing.prices.find(p=>p.id===variant.id&&p.currency==='USD'&&!p.list&&!p.region);
+        assert.ok(base&&Number.isSafeInteger(base.amount));
+        if(base.amount!==result.draft_subtotal_cents)drift++;
+        compared++;
+      }
+    }
+    assert.equal(compared,48);
+    console.log('Native versus private quote discrepancies',drift);
     const input={operation:randomUUID(),reason:'Integration test',revision:0,patch:{
       name:'Loose tea',slug:'loose-tea',topic:'tea',intent:'transactional',cost:123,
       description:'Loose leaf tea',variants:['100g','250g'].map(size=>({sku:'TEA-'+randomUUID(),options:{Size:size}})),attributes:'Organic|boolean|false'}};
@@ -52,7 +75,12 @@ test('Medusa native drafts are private and retry safe',{timeout:300000},async()=
     assert.equal(copy.fields.cost,undefined);
     assert.equal(copy.fields.slug,undefined);
     assert.equal(copy.fields.description,input.patch.description);
-    const archived=await stores.products.save(one.id,actor,{revision:2,action:'archive',operation:randomUUID(),reason:'Retire'});
+    const updatePrice=()=>stores.products.save(one.id,actor,{revision:2,operation:randomUUID(),reason:'Price review',
+      patch:{prices:[{id:first.id,currency:'USD',amount:1200,compare:1500,cost:700}]}});
+    const priced=await updatePrice();
+    assert.equal(priced.fields.prices[0].amount,1200);
+    await assert.rejects(updatePrice(),/Revision conflict/);
+    const archived=await stores.products.save(one.id,actor,{revision:3,action:'archive',operation:randomUUID(),reason:'Retire'});
     assert.equal(archived.status,'archived');
     const {rows}=await client.query(`SELECT p.id,p.status FROM product p
       LEFT JOIN product_sales_channel s ON s.product_id=p.id

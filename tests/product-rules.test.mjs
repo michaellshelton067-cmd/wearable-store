@@ -24,3 +24,16 @@ test('variant validation catches equivalent GTIN, casing, shape and combinations
   for(const patch of [{sku:'a'},{gtin:'04006381333931'},{options:{Color:'red'}},{options:{Size:'Large'}},{retired:'no'}])
     assert.ok(bad({...b,...patch}));
 });
+
+import {minorUnits,priceError} from '../admin/price-rules.mjs';
+test('price precision, free policy, comparison and cost validation',()=>{
+  assert.equal(minorUnits('12.34','USD'),1234);
+  assert.equal(minorUnits('12.34','JPY'),null);
+  assert.equal(minorUnits('12.345','KWD'),12345);
+  assert.equal(minorUnits('12.345','USD'),null);
+  const p={id:'variant_ABC',currency:'USD',amount:100};
+  assert.equal(priceError([p]),undefined);
+  assert.equal(priceError([{...p,amount:0,free:true}]),undefined);
+  for(const change of [{amount:0},{amount:1.5},{amount:-1},{compare:99},{cost:-1},{currency:'XXX'}])
+    assert.ok(priceError([{...p,...change}]));
+});
