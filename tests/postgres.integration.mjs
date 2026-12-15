@@ -65,3 +65,24 @@ test('payment vault persists encrypted revisions, detects tampering and serializ
   assert.equal((await vault.status()).history.length,4);
  }finally{await pool.end();}
 });
+
+test('sandbox report detects drift and preserves exact cents',async()=>{
+ const url=process.env.PG_TEST_URL;
+ assert.equal(new URL(url).pathname,'/wearable_ci');
+ const {Pool}=await import('pg');
+ const {readFileSync}=await import('node:fs');
+ const {sandboxReport}=await import('../src/sandbox-payment-ledger.mjs');
+ const pool=new Pool({connectionString:url});
+ try{
+  assert.equal(await sandboxReport(pool),null);
+  await pool.query(readFileSync('db/payment-operations.sql','utf8'));
+  await pool.query("INSERT INTO sandbox_payment_accounts VALUES('test',9007199254740993,0)");
+  assert.deepEqual((await sandboxReport(pool)).flagged,['test']);
+  await pool.query("INSERT INTO sandbox_payment_operations VALUES('hidden','private','test','capture',9007199254740993,'{}',now())");
+  const report=await sandboxReport(pool);
+  assert.equal(report.discrepancies,'0');
+  assert.equal(report.net,'9007199254740993');
+  assert.equal(report.recent[0].cents,report.net);
+  assert.doesNotMatch(JSON.stringify(report),/hidden|private/);
+ }finally{await pool.end();}
+});

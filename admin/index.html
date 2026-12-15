@@ -18,6 +18,11 @@
 <a href="https://developer.paypal.com/dashboard/applications/sandbox" target="_blank" rel="noopener noreferrer">PayPal sandbox dashboard</a></p>
 <button type="button" id="payment-refresh">Refresh connections</button>
 <p id="payment-status" role="status"></p><div id="connections"></div>
+<h3>Local sandbox ledger</h3>
+<p>Internal test transactions only. Reconciliation compares account balances with recorded captures and refunds.</p>
+<button type="button" id="ledger-refresh">Reconcile ledger</button>
+<p role="status" id="ledger-status"></p>
+<div class="scroll"><table><thead><tr><th>Time</th><th>Order</th><th>Operation</th><th>USD</th></tr></thead><tbody id="ledger-rows"></tbody></table></div>
 <h3>Connection history</h3><div id="payment-history"></div>
 </section><section id="orders"><h2>Orders & fulfillment</h2><p>Read-only Medusa database status. Shipment actions require a connected private commerce runtime.</p><div class="controls"><button id="orders-refresh" type="button">Refresh orders</button></div><p id="orders-status" role="status"></p><div class="stats" id="order-stats"></div><div class="scroll"><table><thead><tr><th>Order</th><th>Status</th><th>Created</th><th>Fulfillments</th><th>Shipped</th><th>Delivered</th></tr></thead><tbody id="order-rows"></tbody></table></div></section><section id="inventory">
 <h2>Stock reconciliation</h2>

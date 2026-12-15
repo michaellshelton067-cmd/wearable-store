@@ -15,7 +15,7 @@ $('connect').onclick=async()=>{
   for(const field of document.querySelectorAll('#seo-form input,#seo-form textarea,#seo-form button,#media-view,#media-alt,#media-caption,#media-form button')){
    field.disabled=readOnly;
   }
-  await load();await loadPayments();
+  await load();await loadPayments();await loadLedger();
   $('workspace').hidden=false;
   $('login').hidden=true;
   $('token').value='';
@@ -161,3 +161,22 @@ async function loadPayments(message=''){
  }catch{status.textContent='Payment status unavailable.';}
 }
 $('payment-refresh').onclick=()=>loadPayments();
+async function loadLedger(){
+ const status=$('ledger-status'),rows=$('ledger-rows');
+ rows.replaceChildren();
+ $('ledger-refresh').disabled=true;
+ const usd=cents=>cents.padStart(3,'0').replace(/(..)$/,'.$1');
+ try{
+  const data=await api('payments/ledger');
+  if(!data){status.textContent='No sandbox ledger installed.';return;}
+  status.textContent=data.orders+' orders / Net USD '+usd(data.net)+' / '+data.discrepancies+' discrepancies'+
+   (data.flagged.length?' (first 20: '+data.flagged.join(', ')+')':'')+' / Latest 50 operations';
+  for(const entry of data.recent){
+   const row=node('tr');
+   for(const value of [new Date(entry.created_at).toLocaleString(),entry.order_id,entry.operation,usd(entry.cents)])row.append(node('td',value));
+   rows.append(row);
+  }
+ }catch{status.textContent='Sandbox ledger unavailable.';}
+ finally{$('ledger-refresh').disabled=false;}
+}
+$('ledger-refresh').onclick=loadLedger;

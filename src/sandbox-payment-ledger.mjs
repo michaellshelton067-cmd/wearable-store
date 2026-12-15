@@ -23,3 +23,32 @@ export async function executeSandboxPayment(pool,request){
   await client.query('COMMIT');return result;
  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
 }
+
+// The CI ledger records USD cents. Keep bigint amounts as strings throughout.
+export async function sandboxReport(pool){
+ const tables=await pool.query("SELECT to_regclass('public.sandbox_payment_operations') AS operations,to_regclass('public.sandbox_payment_accounts') AS accounts");
+ const {operations,accounts}=tables.rows[0];
+ if(!operations&&!accounts)return null;
+ if(!operations||!accounts)throw Error('Incomplete sandbox ledger');
+ const {rows}=await pool.query(`
+  WITH totals AS (
+   SELECT order_id,
+    sum(CASE WHEN operation='capture' THEN amount_cents ELSE 0 END) captured,
+    sum(CASE WHEN operation='refund' THEN amount_cents ELSE 0 END) refunded
+   FROM public.sandbox_payment_operations GROUP BY order_id
+  ), balances AS (
+   SELECT a.order_id,a.captured_cents,a.refunded_cents,
+    (a.captured_cents<>coalesce(t.captured,0) OR a.refunded_cents<>coalesce(t.refunded,0)) AS mismatch
+   FROM public.sandbox_payment_accounts a LEFT JOIN totals t USING(order_id)
+  ), recent AS (
+   SELECT order_id,operation,amount_cents::text AS cents,created_at
+   FROM public.sandbox_payment_operations ORDER BY created_at DESC,operation_key DESC LIMIT 50
+  )
+  SELECT count(*)::text AS orders,
+   coalesce(sum(captured_cents-refunded_cents),0)::text AS net,
+   count(*) FILTER (WHERE mismatch)::text AS discrepancies,
+   ARRAY(SELECT order_id FROM balances WHERE mismatch ORDER BY order_id LIMIT 20) AS flagged,
+   coalesce((SELECT json_agg(recent ORDER BY created_at DESC) FROM recent),'[]') AS recent
+  FROM balances`);
+ return rows[0];
+}
