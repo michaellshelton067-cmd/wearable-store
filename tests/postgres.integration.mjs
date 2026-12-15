@@ -25,6 +25,10 @@ test('PostgreSQL draft storage: seed, validation, concurrent revisions, unique G
  assert.equal((await s.editorial.media.latest())[0].alt,patch.alt);
  assert.equal((await s.db.overview()).publication_enabled,false);
  await s.close();s=await openPostgresDrafts(url);assert.equal((await s.db.get(a.sku)).revision,1);assert.equal((await s.editorial.list()).find(r=>r.page_id==='gold').title,'Test draft');
+ const log=await s.editorial.audit();
+ assert.equal(log.length,2);
+ assert.deepEqual(JSON.parse(log.find(e=>e.kind==='editorial').changed_fields),['title','review_note']);
+ assert.ok(!JSON.stringify(log).includes('Synthetic fixture'));
  assert.deepEqual((await s.editorial.media.history('gold')).versions.map(v=>v.revision),[1,0]);
  }finally{await s.close();}
 });

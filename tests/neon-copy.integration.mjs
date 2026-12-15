@@ -21,7 +21,7 @@ test('catalog dry run, atomic copy, edited records, audit identity and overwrite
  const s=new Client({connectionString:src.toString()}),t=new Client({connectionString:dst.toString()});
  try{
  await s.connect();await t.connect();
- const pre=await migrateCatalog(s,t);assert.equal(pre.mode,'dry-run');assert.deepEqual(pre.counts,{variants:48,editorial:6,product_media:2,audit:1});
+ const pre=await migrateCatalog(s,t);assert.equal(pre.mode,'dry-run');assert.deepEqual(pre.counts,{variants:48,editorial:6,product_media:2,editorial_audit:1,audit:1});
  assert.equal((await t.query("SELECT 1 FROM pg_namespace WHERE nspname='wearable_draft'")).rowCount,0);
  const result=await migrateCatalog(s,t,{apply:true});assert.equal(result.digest,pre.digest);
  assert.equal((await t.query('SELECT retail_price_cents,revision FROM wearable_draft.variants WHERE sku=$1',[sku])).rows[0].retail_price_cents,43000);
@@ -32,6 +32,7 @@ test('catalog dry run, atomic copy, edited records, audit identity and overwrite
  }finally{await Promise.allSettled([s.end(),t.end()]);}
  const migrated=await openPostgresDrafts(dst.toString());
  try{
+ assert.equal((await migrated.editorial.audit()).filter(e=>e.kind==='editorial').length,1);
  assert.deepEqual((await migrated.editorial.media.history('gold')).versions.map(v=>v.view),['overhead','detail','angled']);
  await migrated.db.update(sku,{revision:1,retail_price_cents:44000,source_note:'Synthetic migration fixture'});assert.equal((await migrated.db.audit())[0].id,'2');}finally{await migrated.close();}
 });

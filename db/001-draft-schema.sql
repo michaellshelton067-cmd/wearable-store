@@ -35,3 +35,10 @@ CREATE TABLE IF NOT EXISTS wearable_draft.product_media (
  created_at text NOT NULL,
  PRIMARY KEY(page_id,revision)
 );
+CREATE TABLE IF NOT EXISTS wearable_draft.editorial_audit (
+ page_id text NOT NULL REFERENCES wearable_draft.editorial(page_id),
+ revision integer NOT NULL CHECK (revision > 0),
+ changed_fields text NOT NULL,
+ created_at text NOT NULL,
+ PRIMARY KEY(page_id,revision)
+);

@@ -5,6 +5,7 @@ const tables=[
  ['variants',['sku','finish','size','reference_price_cents','gtin','stock_quantity','retail_price_cents','supplier_cost_cents','source_note','revision','updated_at'],'sku'],
  ['editorial',['page_id','title','description','keyword','review_note','revision','updated_at'],'page_id'],
  ['product_media',['page_id','revision','view','alt','caption','created_at'],'page_id'],
+ ['editorial_audit',['page_id','revision','changed_fields','created_at'],'page_id'],
  ['audit',['id','sku','old_revision','new_revision','changed_fields','created_at'],'id']
 ];
 export function validateTarget(value){
@@ -16,11 +17,12 @@ export function validateTarget(value){
 async function snapshot(client){
  const data={};
  for(const [table,cols,order] of tables){
-  if(table==='product_media'&&!(await client.query("SELECT to_regclass('wearable_draft.product_media') AS name")).rows[0].name){
+  const history=table==='product_media'||table==='editorial_audit';
+  if(history&&!(await client.query('SELECT to_regclass($1) AS name',['wearable_draft.'+table])).rows[0].name){
    data[table]=[];
    continue;
   }
-  const sort=order+(order==='id'?'':' COLLATE "C"')+(table==='product_media'?',revision':'');
+  const sort=order+(order==='id'?'':' COLLATE "C"')+(history?',revision':'');
   data[table]=(await client.query('SELECT '+cols.join(',')+' FROM wearable_draft.'+table+' ORDER BY '+sort)).rows;
  }
  return data;

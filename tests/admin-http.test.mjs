@@ -50,5 +50,14 @@ test('local administration enforces authentication, origin, revision and draft-o
   assert.deepEqual((await (await get(media)).json()).versions.map(r=>r.revision),[2,1,0]);
   assert.equal((await pages()).find(p=>p.id==='gold').artwork.view,'angled');
   assert.equal((await pages()).find(p=>p.id==='black').artwork,null);
+  const editorial='/api/admin/editorial/gold';
+  const update={method:'PATCH',body:JSON.stringify({revision:0,title:'Fixture',description:'',review_note:'Sensitive note'})};
+  assert.equal((await get(editorial,update)).status,200);
+  assert.equal((await get(editorial,update)).status,409);
+  const log=await (await get('/api/admin/audit',{headers:access})).json();
+  assert.equal(log.filter(e=>e.kind==='media').length,2);
+  assert.equal(log.filter(e=>e.kind==='editorial').length,1);
+  assert.deepEqual(JSON.parse(log.find(e=>e.kind==='editorial').changed_fields),['title','review_note']);
+  assert.ok(!JSON.stringify(log).includes('Sensitive note'));
  }finally{const exited=once(child,'exit');child.kill();await exited;rmSync(dir,{recursive:true,force:true});}
 });

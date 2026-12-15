@@ -43,10 +43,22 @@ export function postgresDraftStores(pool){
  async function editorialUpdate(id,patch){
   if(!products.some(p=>p.id===id))throw Error('Unknown page');const keys=selectKeys(patch,Object.keys(editorialLimits));
   for(const k of keys)if(typeof patch[k]!=='string'||patch[k].length>editorialLimits[k])throw Error('Invalid '+k+' length');
-  const r=await pool.query(`UPDATE wearable_draft.editorial SET ${keys.map((k,i)=>k+'=$'+(i+1)).join(',')}, revision=revision+1, updated_at=$${keys.length+1} WHERE page_id=$${keys.length+2} AND revision=$${keys.length+3} RETURNING *`,[...keys.map(k=>patch[k].trim()),new Date().toISOString(),id,patch.revision]);
-  if(!r.rowCount)throw Error('Revision conflict; reload the record');return r.rows[0];
+  return transaction(pool,async client=>{
+   const before=(await client.query('SELECT * FROM wearable_draft.editorial WHERE page_id=$1 FOR UPDATE',[id])).rows[0];
+   if(!before||before.revision!==patch.revision)throw Error('Revision conflict; reload the record');
+   const now=new Date().toISOString();
+   const changed=keys.filter(k=>before[k]!==patch[k].trim());
+   const r=await client.query(`UPDATE wearable_draft.editorial SET ${keys.map((k,i)=>k+'=$'+(i+1)).join(',')}, revision=revision+1, updated_at=$${keys.length+1} WHERE page_id=$${keys.length+2} AND revision=$${keys.length+3} RETURNING *`,[...keys.map(k=>patch[k].trim()),now,id,patch.revision]);
+   await client.query('INSERT INTO wearable_draft.editorial_audit(page_id,revision,changed_fields,created_at) VALUES($1,$2,$3,$4)',
+    [id,r.rows[0].revision,JSON.stringify(changed),now]);
+   return r.rows[0];
+  });
  }
- return {db:{get,list,update,overview,audit:async()=> (await pool.query('SELECT * FROM wearable_draft.audit ORDER BY id DESC LIMIT 100')).rows},editorial:{media:postgresMedia(pool),list:editorialList,update:editorialUpdate}};
+ const audit=async()=> (await pool.query(`
+  SELECT 'editorial' AS kind,page_id,revision AS new_revision,changed_fields,created_at FROM wearable_draft.editorial_audit
+  UNION ALL SELECT 'media',page_id,revision,'["artwork"]',created_at FROM wearable_draft.product_media
+  ORDER BY created_at DESC,new_revision DESC LIMIT 100`)).rows;
+ return {db:{get,list,update,overview,audit:async()=> (await pool.query('SELECT * FROM wearable_draft.audit ORDER BY id DESC LIMIT 100')).rows},editorial:{media:postgresMedia(pool),audit,list:editorialList,update:editorialUpdate}};
 }
 export async function openPostgresDrafts(connectionString){
  if(typeof connectionString!=='string'||!/^postgres(?:ql)?:\/\//.test(connectionString))throw Error('A PostgreSQL connection URL is required');

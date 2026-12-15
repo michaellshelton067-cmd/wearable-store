@@ -57,7 +57,11 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
   try{return json(res,200,await reconcileInventory(await db.list()));}
   catch{return json(res,503,{error:'Inventory snapshot unavailable'});}
  }
- if(req.method==='GET'&&path==='/api/admin/audit')return json(res,200,await db.audit());
+ if(req.method==='GET'&&path==='/api/admin/audit'){
+  const [variants,content]=await Promise.all([db.audit(),editorial.audit()]);
+  const events=[...variants.map(row=>({...row,kind:'variant'})),...content];
+  return json(res,200,events.sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.new_revision-a.new_revision).slice(0,100));
+ }
  if(req.method==='POST'&&path==='/api/admin/contribution')return json(res,200,contribution(await body(req)));
  const match=/^\/api\/admin\/variants\/([A-Z0-9-]+)$/.exec(path);if(req.method==='PATCH'&&match)return json(res,200,await db.update(match[1],await body(req)));
  return json(res,404,{error:'Not found'});
