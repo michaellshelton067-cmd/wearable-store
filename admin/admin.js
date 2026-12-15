@@ -1,3 +1,4 @@
+import {setupOperations} from '/payment-operations.js';
 import {setupCustomers} from '/customers.js';
 const $=id=>document.getElementById(id);let readOnly=true,token='',rows=[],selected=null;const edit=$('edit'),fmt=v=>v===null?'—':(v/100).toFixed(2);const moneyFields=['price_cents','cost_cents','shipping_cents','fees_cents','ads_cents','returns_reserve_cents'];
 const api=async(path,opts={})=>{const r=await fetch('/api/admin/'+path,{...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};
@@ -18,6 +19,7 @@ $('connect').onclick=async()=>{
   }
   await load();await Promise.all([loadPayments(),loadLedger(),loadTransactions()]);
   $('workspace').hidden=false;
+  if(!readOnly)setupOperations({node,$,token});
   if(location.pathname.startsWith(txRoot)){$('transaction-heading').scrollIntoView();showTransaction();}
   if(location.pathname.startsWith('/admin/settings/payments'))$('payments').scrollIntoView();
   $('login').hidden=true;

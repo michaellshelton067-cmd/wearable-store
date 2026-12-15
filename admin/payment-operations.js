@@ -1,0 +1,80 @@
+export function setupOperations({node,$,token}){
+ const panel=$('payment-operations');
+ panel.hidden=false;
+ const controls=node('div',undefined,'controls'),actions=node('div',undefined,'controls');
+ const output=node('div'),notice=node('p');
+ notice.setAttribute('role','status');
+ const field=(parent,title,type='text')=>{
+  const label=node('label',title),input=node('input');
+  input.type=type;input.autocomplete='off';
+  label.append(input);parent.append(label);
+  return input;
+ };
+ const staff=field(controls,'Staff credential','password'),proof=field(controls,'Step-up credential','password');
+ const button=(parent,title,handler)=>{
+  const b=node('button',title);
+  b.type='button';b.onclick=handler;parent.append(b);
+ };
+ const request=async data=>{
+  const headers={Authorization:'Bearer '+token,'Content-Type':'application/json',
+   'X-Payment-Staff':staff.value.trim(),'X-Payment-Proof':proof.value.trim()};
+  proof.value='';
+  const response=await fetch('/api/admin/payments/operations',{method:'POST',headers,body:JSON.stringify(data)});
+  if(!response.ok)throw Error();
+  return response.json();
+ };
+ const display=(rows)=>{
+  output.replaceChildren();
+  if(!rows.length){output.append(node('p','No matching records.'));return;}
+  const table=node('table'),head=node('tr'),wrapper=node('div');
+  wrapper.className='payment-scroll';wrapper.tabIndex=0;
+  for(const key of Object.keys(rows[0]))head.append(node('th',key.replaceAll('_',' ')));
+  table.append(head);
+  for(const record of rows){
+   const tr=node('tr');
+   for(const value of Object.values(record))tr.append(node('td',String(value??'Unknown')));
+   table.append(tr);
+  }
+  wrapper.append(table);output.append(wrapper);
+ };
+ let busy=false;
+ async function run(data,view){
+  if(busy)return;
+  busy=true;notice.textContent='Checking records...';output.replaceChildren();
+  try{
+   const result=await request(data);
+   if(view)view(result);
+   else display(result.rows);
+   notice.textContent='Operation completed.';
+  }catch{notice.textContent='Operation unavailable. Check credentials, permissions and provider state. Refresh before retrying.';}
+  finally{busy=false;}
+ }
+ const list=()=>run({action:'cases'},({rows})=>{
+  if(!rows.length)display(rows);
+  for(const d of rows){
+   const section=node('article');
+   section.append(node('h4',d.provider+' / '+d.reference+' / '+d.state),
+    node('p',d.reason+' / '+d.amount+' '+d.currency.toUpperCase()+' minor units / order '+(d.order_number??'unlinked')),
+    node('p','Evidence deadline '+(d.deadline??'unknown')+' / '+(d.alert??d.submission??'No submission recorded')));
+   const change=(action,values={})=>run({action,id:d.id,revision:d.revision,...values},()=>output.append(node('p','Refresh disputes to see updated evidence status.')));
+   button(section,'Refresh case',()=>run({action:'refresh',reference:d.reference,provider:d.provider},()=>output.append(node('p','Provider case refreshed. Open disputes to review.'))));
+   if(d.state==='response'&&d.provider==='stripe'&&d.submission!=='confirmed'){
+    if(d.submission!=='sending'){
+     const receipt=field(section,'Stripe evidence file ID');
+     button(section,'Prepare receipt',()=>change('attach',{receipt:receipt.value.trim()}));
+    }
+    if(d.submission)button(section,'Submit receipt',()=>{
+     if(confirm('Submit this receipt to the Stripe test dispute?'))change('submit',{confirm:true});
+    });
+   }else if(d.provider==='paypal')section.append(node('p','Submit evidence in the PayPal sandbox resolution center, then refresh the case.'));
+   output.append(section);
+  }
+ });
+ button(actions,'Disputes',list);
+ const provider=node('select');
+ for(const name of ['stripe','paypal'])provider.add(new Option(name,name));
+ provider.setAttribute('aria-label','Dispute provider');actions.append(provider);
+ const reference=field(actions,'Sandbox dispute ID');
+ button(actions,'Import dispute',()=>run({action:'refresh',provider:provider.value,reference:reference.value.trim()},()=>output.append(node('p','Open disputes to view the verified record.'))));
+ panel.append(controls,actions,notice,output);
+}

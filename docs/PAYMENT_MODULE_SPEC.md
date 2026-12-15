@@ -20,15 +20,15 @@ Use reviewed, built-in gateway adapters with declared capabilities for configura
 8. **PAY-08 Links.** Bind secure single-use links to existing orders or drafts, customer, amount, currency and expiry. Monitor attempts and synchronize verified results exactly once. Never store plaintext bearer links.
 9. **PAY-09 Disputes.** Track chargebacks, exposure, evidence deadlines, alerts, restricted attachments, supported submissions and outcomes.
 10. **PAY-10 Settlements.** Reconcile payouts, fees and gross and net amounts to orders and transactions by currency. Queue missing, duplicate and mismatched entries. Provide standardized accounting ledger exports.
-11. **PAY-11 Health.** Show measured connectivity, credential and webhook validity, success rates, response times, unresolved attempts, order synchronization failures, settlement discrepancies and expiring authorizations. Explain corrective actions and distinguish unknown from zero.
-12. **PAY-12 Notifications.** Provider-independent delivery adapters, editable templates, history and retry for received, failed and refunded payments, reminders, disputes, payment failures and webhook alerts.
+11. **PAY-11 Essential health.** Show measured provider checks and latency, credential and webhook evidence, unresolved attempts, order synchronization failures, settlement discrepancies and expiring authorizations. Explain corrective actions and distinguish unknown from zero. Reuse existing service checks.
+12. **PAY-12 Transactional notifications.** Use existing PostgreSQL events and private account and admin screens. Provide fixed, deduplicated notices for actionable payment changes, failures, refunds, dispute deadlines and reconciliation problems. Track acknowledgement. No campaign management, SMS integration, advanced template builder or paid delivery service.
 13. **PAY-13 Security.** Apply least privilege throughout. Separate configuration, capture, refund, export and dispute permissions. Require step-up checks for sensitive operations and configurable admin IP controls. Use restricted encrypted secrets, masking, retention limits and append-only staff-attributed audit events. Use hosted fields and tokenization. Never collect or persist PAN or CVV. Exclude secrets and sensitive payloads from logs, fixtures, audit snapshots and browser responses.
-14. **PAY-14 Analytics.** Define denominators and time windows for success, failure, gateway usage, refunds, disputes and recovery. Show fees, collected and outstanding amounts by date, gateway, currency and status without invented metrics.
+14. **PAY-14 Lightweight reporting.** Query actual payment, refund, dispute and settlement records. Define denominators and time windows for success, failure, gateway usage, refunds, disputes and recovery. Separate gateway, currency and status. Distinguish unknown fees from zero. No separate analytics engine.
 15. **PAY-15 Acceptance.** Require both sandbox lifecycles through Medusa orders, authorization, capture, void and refund. Exercise concurrency, duplicates, replay, reordering, outages, timeouts, permissions, security, responsive admin and checkout, migration, recovery, regression and accessibility. Retain redacted evidence and separate local from hosted conclusions.
 
 ## Navigation
 
-Payments contains Overview, Transactions, Payment links, Refunds, Disputes, Payouts, Reconciliation, Payment recovery, Analytics and Health center.
+Payments contains Overview, Transactions, Payment links, Refunds, Disputes, Payouts, Reconciliation, Payment recovery, Reports and Health center.
 
 Settings → Payments contains Installed gateways, Payment methods, Transaction settings, Fees and surcharges, Webhooks, Notifications, Security and permissions, Configuration history and Developer logs. Expose working destinations only.
 

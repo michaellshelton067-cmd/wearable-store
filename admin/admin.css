@@ -31,3 +31,5 @@ button:disabled{opacity:.55;cursor:default}
 #tx-detail button{margin:8px 0}
 #transaction-search{align-items:end}
 #transactions a{color:#225535}
+
+.payment-scroll{overflow:auto;max-width:100%;max-height:32rem}.payment-scroll td{max-width:24rem;overflow-wrap:anywhere}#payment-operations .controls{display:flex;gap:.75rem;flex-wrap:wrap;align-items:end}#payment-operations article{padding:1rem;border-top:1px solid #adbcb3}

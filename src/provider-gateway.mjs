@@ -1,3 +1,4 @@
+import {disputeAdapter} from './provider-disputes.mjs';
 import {createHash} from 'node:crypto';
 import {stripeSandbox} from './stripe-sandbox.mjs';
 
@@ -45,7 +46,7 @@ export function sandboxGateway(env,fetchImpl=fetch){
  function checkIntent(intent,row){
   requireMatch(intent.livemode===false&&intent.id===row.remote_id&&intent.amount===row.amount&&intent.currency==='usd');
  }
- return {methods,
+ return {methods,...disputeAdapter(st,pp),
   async start(row,origin){
    if(row.provider==='stripe'){
     requireMatch(methods.includes('stripe'));

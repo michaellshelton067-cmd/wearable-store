@@ -12,12 +12,12 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | PAY-06 | Stripe raw signature and freshness, PayPal verification API, delivery uniqueness and state lookup | Private endpoint registration and real signed sandbox delivery. Local retry and replay evidence below |
 | PAY-07 | Owned unpaid order reminders, verified retry classification, hold deadlines, expiring links and revocation | Provider sandbox failure and expiration evidence |
 | PAY-08 | Single-use private links for existing owned Medusa orders, transaction timeline and replay-safe settlement | External sandbox settlement remains unverified. Draft issuance is outside this existing-order flow |
-| PAY-09 | No dispute records | Deadlines, evidence, exposure, alerts, submission and outcomes |
+| PAY-09 | Case verification, deadlines, restricted Stripe receipt submission and outcomes | Real provider verification and PayPal evidence handoff |
 | PAY-10 | Local ledger comparison and single attempt lookup | Provider payout import, fee and net reconciliation, exception queue and exports |
 | PAY-11 | Connection checks and private service health | Measured payment diagnostics, latency, expiry, sync and settlement alerts |
-| PAY-12 | No payment delivery subsystem | Templates, event subscriptions, adapters, delivery history and retries |
+| PAY-12 | Existing account reminders and payment timeline | Fixed transactional notices and acknowledgement using existing infrastructure. No campaigns, SMS or template editor |
 | PAY-13 | Bearer roles, origin checks, encryption, masking, hosted fields | Staff identity, permissions per action, step-up, IP restrictions, append-only attribution and retention |
-| PAY-14 | Local ledger net amount | Filtered, currency-separated metrics with verified denominators |
+| PAY-14 | Local ledger net amount | Lightweight queries over recorded payments, separate currencies and explicit denominators. No analytics engine |
 | PAY-15 | Local browser fixtures, PostgreSQL concurrency, native commerce and recovery tests | Real provider sandbox lifecycles, integrated order evidence, full failure matrix and hosted clearance |
 
 ## Acceptance gates
@@ -107,3 +107,7 @@ On an eligible owned unpaid order, choose Create private payment link before sel
 The API reloads the native order on issuance and redemption, checks the customer, order ID, display number, USD amount and eligibility, and binds to the existing payment row. One redemption wins the row lock. Reissuing, revoking, choosing a manual method or starting a different checkout path on that quote invalidates the original link. The same payment still needs verified provider settlement and PAY-05 synchronization. No anonymous access, automatic sending or new order creation.
 
 Filter transactions by quoted for links issued before gateway selection. The detail page exposes the deadline and sanitized issuance, rejection, redemption and revocation history. The token and digest are excluded from the transaction response. For connected acceptance run scripts/verify-manual-orders.mjs with VERIFY_LINK_BROWSER=true in the disposable stack with its test browser installed.
+
+## PAY-09 payment disputes
+
+In Payment operations, use the dispute ID to refresh a case against a recorded sandbox capture. Exposure is the disputed amount in minor units. Check overdue and missing deadlines at the provider. Stripe receipt evidence must already exist in the connected sandbox. Only the file reference is retained. Review the receipt in Stripe before preparing and submitting. After uncertainty check the provider, then retry the same reservation within 30 minutes. PayPal submission stays in the sandbox resolution center. Never upload cardholder material to this admin.

@@ -35,7 +35,7 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  if(req.method==='GET'&&path==='/healthz'&&runtime.privateMode&&(req.headers.host==='healthcheck.railway.app'||isAllowedRequest(req.headers,host))){try{await stores.ping();return json(res,200,{status:'ready'});}catch{return json(res,503,{status:'unavailable'});}}
  if(!isAllowedRequest(req.headers,host))return json(res,403,{error:'Private access only'});
 const screen=path==='/admin'||/^\/admin\/payments\/transactions(?:\/[a-f0-9-]{36})?$/.test(path)||/^\/admin\/settings\/payments(?:\/(?:stripe|paypal))?$/.test(path)||/^\/admin\/customers(?:\/(?:new|[a-f0-9-]{36}))?$/.test(path);
-const asset=screen?['index.html','text/html; charset=utf-8']:path==='/customers.js'?['customers.js','text/javascript']:Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
+const asset=path==='/payment-operations.js'?['payment-operations.js','text/javascript']:screen?['index.html','text/html; charset=utf-8']:path==='/customers.js'?['customers.js','text/javascript']:Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
  if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectDraftCatalog(await db.list()));
  if(path==='/api/internal/editorial'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true'){
   const [pages,media,cms]=await Promise.all([
@@ -46,6 +46,11 @@ const asset=screen?['index.html','text/html; charset=utf-8']:path==='/customers.
  const role=adminRole(req.headers.authorization,runtime);
  if(!role)return json(res,401,{error:'Admin token required'});
  if(!canAccess(role,req.method,path))return json(res,403,{error:'Read-only session'});
+ if(path==='/api/admin/payments/operations'&&req.method==='POST'){
+  if(!stores.operations||role!=='editor')return json(res,403,{error:'Payment access required'});
+  try{return json(res,200,await stores.operations(await body(req),req.headers,req.socket.remoteAddress));}
+  catch{return json(res,403,{error:'Check staff access, the current revision and provider status before retrying.'});}
+ }
  const refundRoute=path.match(/^\/api\/admin\/payments\/refunds\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/);
  if(refundRoute){
   if(role!=='editor')return json(res,403,{error:'Refund permissions required'});
