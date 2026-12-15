@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {randomBytes,randomUUID,createHash} from 'node:crypto';
+import pg from 'pg';
+
+test('private products require scoped staff, hide costs and serialize revisions', {timeout:30000}, async()=>{
+  assert.equal(process.env.STACK_CI_TEST,'true');
+  const database='wearable_product_ci';
+  const pool=new pg.Pool({database,host:'127.0.0.1',user:'ci'});
+  const {rows:[{product_id:id},{product_id:other}]}=await pool.query(
+    'SELECT product_id FROM wearable_draft.product_identity ORDER BY product_id');
+  const secret=()=>randomBytes(32).toString('hex');
+  const tokens=[secret(),secret(),secret()],reader=secret();
+  const staff=tokens.map((token,i)=>({id:'staff-'+i,products:[id],
+    digest:createHash('sha256').update(token).digest('hex'),
+    grants:['read','content',...(i===2?['price']:[])]}));
+  const server=spawn(process.execPath,['admin-server.mjs'],{env:{...process.env,ADMIN_MODE:'local',
+    ADMIN_PORT:'0',ADMIN_READER_TOKEN:reader,PRODUCT_STAFF:JSON.stringify(staff),DRAFT_STORAGE:'postgres',
+    DATABASE_URL:'postgres://ci@127.0.0.1:'+process.env.PGPORT+'/'+database}});
+  try {
+    const startup=await new Promise((resolve,reject)=>{
+      let data='';
+      server.stdout.on('data',chunk=>{
+        data+=chunk;
+        const match=data.match(/(http:\/\/127\.0\.0\.1:\d+)\s+Session token: ([a-f0-9]{64})/);
+        if(match)resolve(match);
+      });
+      server.once('exit',()=>reject(Error('Admin startup failed')));
+    });
+    const [,base,editor]=startup;
+    const url='/products/'+id;
+    const call=(i,path=url,input,auth=editor)=>fetch(base+'/api/admin'+path,{
+      headers:{authorization:'Bearer '+auth,'x-product-staff':tokens[i]||secret()},
+      method:input?'PATCH':'GET',body:input?JSON.stringify(input):undefined});
+    assert.equal((await call(-1)).status,403);
+    assert.equal((await call(0,'/products/'+other)).status,403);
+    const catalog=await (await call(0,'/catalog',null,reader)).json();
+    assert.ok(catalog.rows.every(r=>!Object.hasOwn(r,'supplier_cost_cents')));
+    const {revision}=await (await call(0)).json();
+    const change=patch=>({revision,patch,reason:'local acceptance',operation:randomUUID()});
+    const cost=change({cost:revision+1});
+    assert.equal((await call(0,url,cost)).status,403);
+    assert.equal((await call(2,url,cost,reader)).status,403);
+    assert.equal((await call(2,url,cost)).status,200);
+    assert.equal((await (await call(0)).json()).fields.cost,undefined);
+    assert.equal((await (await call(2)).json()).fields.cost,revision+1);
+    const edits=[0,1].map(()=>({...change({description:randomUUID()}),revision:revision+1}));
+    const responses=await Promise.all(edits.map((data,i)=>call(i,url,data)));
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+    const winner=responses.findIndex(r=>r.status===200);
+    const {rows}=await pool.query('SELECT * FROM wearable_draft.product_history WHERE operation=ANY($1::uuid[])',
+      [edits.map(e=>e.operation)]);
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].actor,staff[winner].id);
+    assert.deepEqual(rows[0].changed,['description']);
+    assert.equal(rows[0].before_state.revision,revision+1);
+    assert.equal(rows[0].after_state.fields.description,edits[winner].patch.description);
+  } finally {
+    if(server.exitCode===null){server.kill();await once(server,'exit');}
+    await pool.end();
+  }
+});

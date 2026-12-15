@@ -12,3 +12,9 @@ Run `node scripts/product-identity.mjs` with PGPORT and PGPASSWORD for the dispo
 | Next catalog | finish id and size | /oura-ring-5/{finish}?size={size}, private fallback metadata |
 
 On the disposable snapshot at 7892875 the report counted 48 expected variants, 16 fully linked and 32 missing only Payload. Black, stealth, brushed-silver and deep-rose each lack one English document covering eight variants. No extra SKUs. Do not infer approval from fallback metadata. No rights, notes, secrets or costs are part of the comparison.
+
+## Draft access
+
+The product API needs PostgreSQL, a mapped product and both the existing admin bearer and X-Product-Staff. Configure PRODUCT_STAFF server-side as a JSON array of objects. Each has a unique id, digest (lowercase SHA-256 hex of an independent random 64-hex credential), products (explicit native IDs or "*" for all) and grants. Rotate by replacing the digest. Never put credentials in a URL.
+
+Give every user read. Add commerce, content, media, price, merchandise or seo for the corresponding proposal fields. Reserve approval, export and archive for their own actions. administrator grants every action within the assigned products. A reader bearer caps access at read. When staff is configured, the legacy editor requires unrestricted product administrator credentials for legacy mutations. The new API fails closed without staff configuration. Edits require the current revision, a fresh operation UUID and a reason. Proposal edits do not change provider data.

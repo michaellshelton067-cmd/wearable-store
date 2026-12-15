@@ -1,0 +1,19 @@
+CREATE TABLE IF NOT EXISTS wearable_draft.product_proposal (
+  id text PRIMARY KEY REFERENCES wearable_draft.product_identity(product_id),
+  revision integer NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'draft',
+  fields jsonb NOT NULL DEFAULT '{}',
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS wearable_draft.product_history (
+  operation uuid PRIMARY KEY,
+  id text NOT NULL REFERENCES wearable_draft.product_proposal,
+  revision integer NOT NULL,
+  actor text NOT NULL,
+  reason text NOT NULL,
+  before_state jsonb NOT NULL,
+  after_state jsonb NOT NULL,
+  changed text[] NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (id,revision)
+);

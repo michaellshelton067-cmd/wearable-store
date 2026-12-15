@@ -1,3 +1,4 @@
+import {productActor,ProductError} from './src/product-workspace.mjs';
 import {checkPaymentIP} from './src/payment-staff.mjs';
 import {CustomerError} from './src/admin-customers.mjs';
 import http from 'node:http';
@@ -50,6 +51,23 @@ const asset=path==='/payment-operations.js'?['payment-operations.js','text/javas
  if(path.startsWith('/api/admin/payments')){
   try{checkPaymentIP(process.env,req.socket.remoteAddress);}
   catch{return json(res,403,{error:'Payment access denied'});}
+ }
+ const product=/^\/api\/admin\/products\/([A-Za-z0-9_-]{1,96})$/.exec(path);
+ if(product){
+  if(!stores.products)return json(res,503,{error:'PostgreSQL required'});
+  try{
+   const actor=productActor(req.headers['x-product-staff'],role);
+   if(req.method==='GET')return json(res,200,await stores.products.read(product[1],actor));
+   if(req.method==='PATCH')return json(res,200,await stores.products.save(product[1],actor,await body(req)));
+   return json(res,405,{error:'Unsupported method'});
+  }catch(e){
+   if(e instanceof ProductError)return json(res,e.status,{error:e.message});
+   return json(res,400,{error:'Product request failed'});
+  }
+ }
+ if(process.env.PRODUCT_STAFF && req.method!=='GET' && /^\/api\/admin\/(variants|editorial|media)\//.test(path)){
+  const actor=(()=>{try{return productActor(req.headers['x-product-staff'],role);}catch{return null;}})();
+  if(!actor?.can('administrator')||actor.scope)return json(res,403,{error:'Product administrator required'});
  }
  const guard=(grant,target,fn)=>stores.guard(req.headers,req.socket.remoteAddress,grant,target,fn);
  if(path==='/api/admin/payments/operations'&&req.method==='POST'){
@@ -154,7 +172,14 @@ const asset=path==='/payment-operations.js'?['payment-operations.js','text/javas
  if(req.method==='GET'&&path==='/api/admin/seo/readiness')return json(res,200,seoReadiness(await db.list(),await editorial.list()));
  if(req.method==='GET'&&path==='/api/admin/seo/structured-data')return json(res,200,{mode:'preview-only',publish_enabled:false,data:structuredDataPreview()});
  if(req.method==='GET'&&path==='/api/admin/orders')return json(res,200,await orderMonitor());
- if(req.method==='GET'&&path==='/api/admin/catalog')return json(res,200,await db.overview());
+ if(req.method==='GET'&&path==='/api/admin/catalog'){
+  const catalog=await db.overview();
+  if(role==='reader'||process.env.PRODUCT_STAFF){
+   delete catalog.cost_entered;
+   for(const row of catalog.rows)delete row.supplier_cost_cents;
+  }
+  return json(res,200,catalog);
+ }
  if(req.method==='GET'&&path==='/api/admin/inventory'){
   try{return json(res,200,await reconcileInventory(await db.list()));}
   catch{return json(res,503,{error:'Inventory snapshot unavailable'});}
