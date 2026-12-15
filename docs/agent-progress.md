@@ -125,3 +125,7 @@ Outstanding external work requires authorized Stripe and PayPal sandbox accounts
 ## 2026-12-15 | PAY-09 payment disputes
 
 Started clean at f355ee0. GitHub returned zero push and PR runs. Revised PAY-11, PAY-12 and PAY-14 scope. Added authenticated dispute management, deadline alerts, provider reconciliation and step-up restricted receipt references. Passed 114 root, 25 storefront, one new PostgreSQL integration and gateway admin browser regression. Provider calls simulated. Real submission is unverified.
+
+## 2026-12-15 | PAY-10 settlements
+
+PAY-09 pushed as c330698. Used the existing gateway transport and ledger to match statement entries. Two PostgreSQL operations suites passed including concurrent Stripe fixture import, refund debit, conflict rejection, PayPal duplicate detection and authorized ledger output. No actual payout or external transfer.

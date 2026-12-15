@@ -13,7 +13,7 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | PAY-07 | Owned unpaid order reminders, verified retry classification, hold deadlines, expiring links and revocation | Provider sandbox failure and expiration evidence |
 | PAY-08 | Single-use private links for existing owned Medusa orders, transaction timeline and replay-safe settlement | External sandbox settlement remains unverified. Draft issuance is outside this existing-order flow |
 | PAY-09 | Case verification, deadlines, restricted Stripe receipt submission and outcomes | Real provider verification and PayPal evidence handoff |
-| PAY-10 | Local ledger comparison and single attempt lookup | Provider payout import, fee and net reconciliation, exception queue and exports |
+| PAY-10 | Stripe automatic payout reader, PayPal statement import, signed entries, exception queue and ledger export | Actual sandbox payout comparison and unmatched statement investigation |
 | PAY-11 | Connection checks and private service health | Measured payment diagnostics, latency, expiry, sync and settlement alerts |
 | PAY-12 | Existing account reminders and payment timeline | Fixed transactional notices and acknowledgement using existing infrastructure. No campaigns, SMS or template editor |
 | PAY-13 | Bearer roles, origin checks, encryption, masking, hosted fields | Staff identity, permissions per action, step-up, IP restrictions, append-only attribution and retention |
@@ -111,3 +111,7 @@ Filter transactions by quoted for links issued before gateway selection. The det
 ## PAY-09 payment disputes
 
 In Payment operations, use the dispute ID to refresh a case against a recorded sandbox capture. Exposure is the disputed amount in minor units. Check overdue and missing deadlines at the provider. Stripe receipt evidence must already exist in the connected sandbox. Only the file reference is retained. Review the receipt in Stripe before preparing and submitting. After uncertainty check the provider, then retry the same reservation within 30 minutes. PayPal submission stays in the sandbox resolution center. Never upload cardholder material to this admin.
+
+## PAY-10 settlements
+
+Use Read payout for a paid automatic Stripe test payout. Only complete paginated responses up to ten pages are imported. For PayPal, supply a sanitized JSON object with provider paypal, reference, currency (lowercase), paidOn (YYYY-MM-DD), amount and entries. Each entry has a distinct entry ID, source capture or refund ID and integer gross, fee and net in minor units. Deduct fees from signed gross. Refunds are negative. Send no personal data. The admin request limit is 16 KiB. Staff statements are not provider verification. Import never moves funds or adds checkout fees. Reconciliation compares each line with capture or completed refund references, order, currency and total; investigate exceptions at source. Export requires export permission, proof and PAYMENT_EXPORT_ENABLED.

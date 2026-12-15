@@ -18,3 +18,15 @@ CREATE TABLE IF NOT EXISTS wearable_draft.payment_disputes (
  started_at timestamptz, revision integer NOT NULL DEFAULT 1, checked_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(provider,reference)
 );
+
+CREATE TABLE IF NOT EXISTS wearable_draft.provider_payouts (
+ id uuid PRIMARY KEY, provider text NOT NULL, reference text NOT NULL, currency text NOT NULL,
+ paid_on date NOT NULL, amount bigint NOT NULL, origin text NOT NULL, fingerprint text NOT NULL,
+ actor text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(provider,reference)
+);
+CREATE TABLE IF NOT EXISTS wearable_draft.provider_entries (
+ payout_id uuid NOT NULL REFERENCES wearable_draft.provider_payouts(id),
+ entry text NOT NULL, source text NOT NULL, gross bigint NOT NULL, fee bigint NOT NULL, net bigint NOT NULL,
+ PRIMARY KEY(payout_id,entry), CHECK(gross-fee=net)
+);
+CREATE INDEX IF NOT EXISTS provider_entry_source ON wearable_draft.provider_entries(source);

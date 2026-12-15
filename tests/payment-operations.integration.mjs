@@ -72,3 +72,40 @@ test('verified disputes, evidence reservation, deadline, stale edit, outcome and
  assert.throws(()=>paymentIdentity(config(['submit']),headers,'192.0.2.1','submit'));
  assert.throws(()=>paymentIdentity(config(['disputes']),headers,'127.0.0.1','submit'));
 });
+
+test('payout import is atomic, idempotent and detects duplicate, missing, mismatched and refunded rows',async t=>{
+ const reference='po_'+randomUUID(),entry='txn_'+randomUUID();
+ const gateway=sandboxGateway({STRIPE_TEST_SECRET_KEY:'sk_test_fixture',STRIPE_TEST_PUBLIC_KEY:'pk_test_fixture'},async url=>{
+  if(url.endsWith('/payouts/'+reference))return Response.json({id:reference,livemode:false,automatic:true,status:'paid',currency:'usd',amount:1150,arrival_date:1767225600});
+  assert.ok(url.includes('payout='+reference));
+  return Response.json({has_more:false,data:[{id:entry,source:capture,currency:'usd',amount:1200,fee:50,net:1150}]});
+ });
+ const {run,pool,id,capture}=await fixture(t,['finance','settle','export'],gateway);
+ await pool.query('UPDATE sandbox_payments SET order_number=99,medusa_order_id=$2 WHERE id=$1',[id,'order_'+id]);
+ const imported=await Promise.all([run('payout',{reference}),run('payout',{reference})]);
+ assert.equal(imported[0].rows[0].payout_id,imported[1].rows[0].payout_id);
+ const payout=(await run('payouts')).rows.find(r=>r.reference===reference);
+ assert.equal(payout.net,'1150');assert.equal(payout.fees,'50');assert.equal(payout.exceptions,'0');
+ await assert.rejects(run('ledger',{id:payout.id}));
+ const exporter=paymentOperations(pool,transaction,{...config(['export']),PAYMENT_EXPORT_ENABLED:'true'});
+ assert.match((await exporter({action:'ledger',id:payout.id},headers,'127.0.0.1')).csv,/"1200","50","1150","matched"/);
+ const statement={provider:'paypal',reference:'P'+randomUUID(),currency:'usd',paidOn:'2026-01-01',amount:75,
+  entries:[{entry:'T'+randomUUID(),source:'C'+randomUUID(),gross:100,fee:25,net:75}]};
+ const save=statement=>run('statement',{statement});
+ await save(statement);
+ await assert.rejects(save({...statement,amount:74}));
+ await assert.rejects(save({...statement,reference:randomUUID(),entries:[{...statement.entries[0],fee:5}]}));
+ const issue=async()=> (await run('exceptions')).rows.find(r=>r.reference===statement.reference)?.result;
+ assert.equal(await issue(),'unmatched');
+ await pool.query(`INSERT INTO sandbox_payments(id,provider,customer_id,amount,state,expires_at,capture_id,order_number)
+  VALUES($1,'paypal','fixture',110,'paid',now(),$2,18)`,[randomUUID(),statement.entries[0].source]);
+ assert.equal(await issue(),'gross mismatch');
+ const refund='R'+randomUUID();
+ await pool.query(`UPDATE sandbox_payments SET state='refunded',refund_id=$1 WHERE capture_id=$2`,[refund,statement.entries[0].source]);
+ const debit={...statement,reference:'P'+randomUUID(),amount:-110,
+  entries:[{entry:'T'+randomUUID(),source:refund,gross:-110,fee:0,net:-110}]};
+ await save(debit);
+ assert.equal((await run('payouts')).rows.find(r=>r.reference===debit.reference).exceptions,'0');
+ await save({...statement,reference:'P'+randomUUID()});
+ assert.equal(await issue(),'duplicate');
+});

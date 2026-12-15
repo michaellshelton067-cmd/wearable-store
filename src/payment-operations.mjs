@@ -1,9 +1,10 @@
+import {payouts,exceptions,savePayout,exportLedger} from './settlements.mjs';
 import {randomUUID} from 'node:crypto';
 import {checkoutGateway} from './gateway-config.mjs';
 import {audit,ensure,paymentIdentity} from './payment-staff.mjs';
 
-const permissions={cases:'disputes',refresh:'disputes',attach:'evidence',submit:'submit'};
-const sensitive=new Set(['attach','submit']);
+const permissions={payouts:'finance',exceptions:'finance',statement:'settle',payout:'settle',ledger:'export',cases:'disputes',refresh:'disputes',attach:'evidence',submit:'submit'};
+const sensitive=new Set(['attach','submit','payout','statement','ledger']);
 const id=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const cases=async pool=>(await pool.query(`SELECT d.id,d.provider,d.reference,d.payment_id,p.order_number,d.state,d.amount,d.currency,
  d.reason,d.deadline,d.submission,d.revision,d.checked_at,
@@ -24,6 +25,21 @@ export function paymentOperations(pool,transaction,env=process.env,connect=check
   await log('requested');
   try{
    let rows;
+   if(action==='payouts')rows=await payouts(pool);
+   if(action==='exceptions')rows=await exceptions(pool);
+   if(action==='ledger'){
+    ensure(target&&env.PAYMENT_EXPORT_ENABLED==='true');
+    const csv=await exportLedger(pool,key);
+    await log('completed');
+    return {csv};
+   }
+   if(action==='statement'||action==='payout'){
+    const api=action==='payout';
+    const statement=api?await (await connect(pool,env)).gateway.readPayout(reference):input.statement;
+    ensure(api||statement.provider==='paypal');
+    const saved=await savePayout(pool,transaction,actor,statement,api?'sandbox API':'staff statement');
+    rows=[{payout_id:saved}];
+   }
    if(action==='cases')rows=await cases(pool);
    if(action==='refresh'){
     const {gateway}=await connect(pool,env);

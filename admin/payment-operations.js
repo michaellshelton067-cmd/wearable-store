@@ -76,5 +76,23 @@ export function setupOperations({node,$,token}){
  provider.setAttribute('aria-label','Dispute provider');actions.append(provider);
  const reference=field(actions,'Sandbox dispute ID');
  button(actions,'Import dispute',()=>run({action:'refresh',provider:provider.value,reference:reference.value.trim()},()=>output.append(node('p','Open disputes to view the verified record.'))));
- panel.append(controls,actions,notice,output);
+ const finance=node('div',undefined,'controls');
+ button(finance,'Payouts',()=>run({action:'payouts'}));
+ button(finance,'Reconciliation',()=>run({action:'exceptions'}));
+ const payout=field(finance,'Stripe automatic payout ID');
+ button(finance,'Read payout',()=>run({action:'payout',reference:payout.value.trim()}));
+ const statement=field(finance,'PayPal statement JSON (minor units)');
+ button(finance,'Import statement',()=>{
+  try{run({action:'statement',statement:JSON.parse(statement.value)});statement.value='';}
+  catch{notice.textContent='Invalid JSON. Use the documented statement fields only.';}
+ });
+ const ledger=field(finance,'Internal payout ID');
+ button(finance,'Export ledger CSV',()=>{
+  if(!confirm('Download this payout ledger?'))return;
+  run({action:'ledger',id:ledger.value.trim()},result=>{
+   const a=node('a');a.href=URL.createObjectURL(new Blob([result.csv],{type:'text/csv'}));
+   a.download='sandbox-ledger.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  });
+ });
+ panel.append(controls,actions,finance,notice,output);
 }
