@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import pg from 'pg';
 import {chromium} from 'playwright-core';
@@ -13,7 +13,10 @@ assert.equal(url.pathname,'/wearable_gateway_ci');
 const pool=new pg.Pool({connectionString:url.href});
 const random=()=>randomBytes(32).toString('hex');
 const config={PAYMENT_SETTINGS_SOURCE:'admin',PAYMENT_SANDBOX_RUNTIME_KEY:random(),PAYMENT_VAULT_KEY:random()};
-const reader=random();
+const reader=random(),maker=random(),reviewer=random();
+config.PAYMENT_REFUND_STAFF=JSON.stringify([maker,reviewer].map((token,i)=>({
+ id:i?'reviewer':'requester',digest:createHash('sha256').update(token).digest('hex'),permission:i?'review':'request',limit:500
+})));
 let browser,child;
 try{
  await initializeDraftSchema(pool);
@@ -99,6 +102,21 @@ try{
   assert.equal((await download).suggestedFilename(),'sandbox-payments.csv');
   await (await download).delete();
   console.log('Transaction detail, search and export permission passed');
+  const payment=randomUUID();
+  await pool.query("INSERT INTO sandbox_payments(id,customer_id,provider,state,amount,remote_id,capture_id,expires_at) VALUES($1,'fixture','stripe','paid',500,$2,$3,now())",[payment,'pi_'+payment,'ch_'+payment]);
+  await page.fill('#transaction-search input',payment);
+  await page.click('#transactions-refresh');
+  await page.getByText(payment,{exact:true}).click();
+  await page.getByLabel('Refund amount (USD)').fill('1.50');
+  await page.getByLabel('Requester credential').fill(maker);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Request refund',exact:true}).click();
+  await page.getByLabel('Reviewer credential').fill(reviewer);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Reject request',exact:true}).click();
+  await page.getByText('rejected / USD 1.50',{exact:false}).waitFor();
+  assert.equal(await page.getByLabel('Refund amount (USD)').inputValue(),'5.00');
+  console.log('Partial refund request, separate reviewer rejection and released balance passed');
  }
  console.log('Manual method changes persisted in the admin');
  console.log('Gateway setup pages, reader denial, sandbox presentation, ordering and rollback passed with synthetic accounts');

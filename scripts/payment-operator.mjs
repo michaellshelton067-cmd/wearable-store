@@ -12,6 +12,7 @@ try{
   console.table((await pool.query('SELECT id,provider,amount,state,updated_at FROM sandbox_payments ORDER BY updated_at DESC LIMIT 50')).rows);
  }else{
   if(!['refund-full','reconcile'].includes(action)||!id)throw Error('Expected action and payment ID');
+  if(action==='refund-full'&&process.env.PAYMENT_REFUND_STAFF)throw Error('Use the approval workflow');
   const run=action==='refund-full'?refundPayment:reconcile;
   console.log(await run(pool,(await checkoutGateway(pool)).gateway,id));
  }

@@ -76,8 +76,8 @@ export function sandboxGateway(env,fetchImpl=fetch){
     if(intent.status!=='succeeded')return {state:'pending'};
     const charge=intent.latest_charge;
     requireMatch(intent.amount_received===row.amount&&charge?.livemode===false&&valid(charge.id)&&charge.captured===true&&charge.amount_captured===row.amount);
-    requireMatch([0,row.amount].includes(charge.amount_refunded));
-    return {state:charge.amount_refunded?'refunded':'paid',capture:charge.id};
+    requireMatch([row.refunded_minor??0,row.amount].includes(charge.amount_refunded));
+    return {state:charge.amount_refunded===row.amount?'refunded':'paid',capture:charge.id};
    }
    const path='/v2/checkout/orders/'+row.remote_id;
    let order=await pp(path);
@@ -91,7 +91,7 @@ export function sandboxGateway(env,fetchImpl=fetch){
    const item=captures?.[0];
    requireMatch(captures?.length===1&&valid(item.id)&&usd(item.amount,row));
    if(item.status==='PENDING')return {state:'pending'};
-   requireMatch(['REFUNDED','COMPLETED'].includes(item.status));
+   requireMatch(item.status==='REFUNDED'||item.status===(row.refunded_minor?'PARTIALLY_REFUNDED':'COMPLETED'));
    return {state:item.status==='REFUNDED'?'refunded':'paid',capture:item.id};
   },
   async refund(row){

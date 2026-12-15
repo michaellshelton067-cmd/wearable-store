@@ -46,6 +46,15 @@ const asset=screen?['index.html','text/html; charset=utf-8']:path==='/customers.
  const role=adminRole(req.headers.authorization,runtime);
  if(!role)return json(res,401,{error:'Admin token required'});
  if(!canAccess(role,req.method,path))return json(res,403,{error:'Read-only session'});
+ const refundRoute=path.match(/^\/api\/admin\/payments\/refunds\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/);
+ if(refundRoute){
+  if(role!=='editor')return json(res,403,{error:'Refund permissions required'});
+  if(!stores.refunds)return json(res,503,{error:'PostgreSQL required'});
+  try{
+   if(req.method==='GET')return json(res,200,await stores.refunds.overview(refundRoute[1]));
+   if(req.method==='POST')return json(res,200,await stores.refunds.change(refundRoute[1],await body(req)));
+  }catch{return json(res,409,{error:'Refund not confirmed. Review the current request and permissions before retrying.'});}
+ }
  if(path.startsWith('/api/admin/payments/transactions/')){
   const tx=stores.transactions,editor=role==='editor';
   if(!tx)return json(res,503,{error:'PostgreSQL required'});

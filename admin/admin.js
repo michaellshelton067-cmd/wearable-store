@@ -235,6 +235,11 @@ async function showTransaction(verify=false){
   txDetail.replaceChildren(node('h3','Payment '+id),node('p',item.provider+' / USD '+(item.amount/100).toFixed(2)+' / '+item.state));
   txDetail.append(node('p','No linked Medusa order. Fulfillment status unavailable.'));
   for(const key of ['reference','capture','refund'])if(item[key])txDetail.append(node('p',key+' / '+item[key]));
+  if(!readOnly){
+   const panel=node('div');
+   txDetail.append(panel);
+   renderRefunds(panel,id);
+  }
   if(item.canVerify)txDetail.append(actionButton('Verify provider status',()=>showTransaction(true)));
   if(verify){txDetail.append(node('p','Provider checked.'));await loadTransactions();}
   if(request!==detailSequence)return;
@@ -430,4 +435,57 @@ async function loadManualMethods(message=''){
   if(!choices.length)target.append(node('p','No manual selections recorded.'));
   for(const row of choices)target.append(node('div','Order #'+row.order_number+' / '+labels[row.method]+' / revision '+row.revision+' / '+new Date(row.created_at).toLocaleString(),'event'));
  }catch{status.textContent='Manual methods unavailable.';}
+}
+
+function refundId(){
+ const bytes=crypto.getRandomValues(new Uint8Array(16));
+ bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+ const digits=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ return [digits.slice(0,8),digits.slice(8,12),digits.slice(12,16),digits.slice(16,20),digits.slice(20)].join('-');
+}
+async function renderRefunds(panel,id){
+ const endpoint='payments/refunds/'+id;
+ let data;
+ try{data=await api(endpoint);}catch{panel.textContent='Refund information unavailable.';return;}
+ if(!data)return;
+ const hold=data.requests.find(r=>r.id===data.hold);
+ panel.append(node('h4','Original-method sandbox refunds'));
+ for(const row of data.requests)panel.append(node('p',row.status+' / USD '+(row.amount/100).toFixed(2)+' / '+row.reason+' / '+row.requester+(row.reviewer?' / '+row.reviewer:'')));
+ if(!hold&&!data.remaining)return;
+ const form=node('form'),amount=node('input'),reason=node('select'),credential=node('input'),status=node('p');
+ const requestId=hold?.id||refundId();
+ function field(title,input){
+  const label=node('label',title);
+  label.append(input);form.append(label);
+ }
+ if(!hold){
+  amount.type='number';amount.min='0.01';amount.step='0.01';amount.max=amount.value=(data.remaining/100).toFixed(2);amount.required=true;
+  field('Refund amount (USD)',amount);
+  for(const value of data.reasons)reason.add(new Option(value.replaceAll('_',' '),value));
+  field('Reason',reason);
+ }
+ credential.type='password';credential.autocomplete='off';credential.required=true;
+ field(hold?'Reviewer credential':'Requester credential',credential);
+ form.append(node('p','Refunds never restock items. A second staff member must approve.'));
+ const actions=hold?(hold.status==='requested'?['approve','reject']:['retry']):['request'];
+ for(const action of actions){
+  const button=node('button',({request:'Request refund',approve:'Approve and submit refund',reject:'Reject request',retry:'Retry or check reserved refund'})[action]);
+  button.value=action;form.append(button);
+ }
+ status.setAttribute('role','status');
+ form.append(status);panel.append(form);
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const action=e.submitter.value,cents=hold?.amount??Math.round(Number(amount.value)*100);
+  if(!confirm(action+' / USD '+(cents/100).toFixed(2)+' / test refund to original payment method?'))return;
+  const token=credential.value;credential.value='';
+  for(const control of form.elements)control.disabled=true;
+  try{
+   await api(endpoint,{method:'POST',body:JSON.stringify({requestId,action,amount:cents,reason:reason.value,token})});
+   if(panel.isConnected){await showTransaction();await loadTransactions();}
+  }catch(error){
+   status.textContent=error.message;
+   form.append(actionButton('Refresh refund status',()=>showTransaction()));
+  }
+ };
 }
