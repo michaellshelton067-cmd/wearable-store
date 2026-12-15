@@ -129,3 +129,7 @@ Started clean at f355ee0. GitHub returned zero push and PR runs. Revised PAY-11,
 ## 2026-12-15 | PAY-10 settlements
 
 PAY-09 pushed as c330698. Used the existing gateway transport and ledger to match statement entries. Two PostgreSQL operations suites passed including concurrent Stripe fixture import, refund debit, conflict rejection, PayPal duplicate detection and authorized ledger output. No actual payout or external transfer.
+
+## 2026-12-15 | PAY-11 essential health
+
+PAY-10 pushed as b6c4985. Added essential operator checks with bounded status and measured latency. Three PostgreSQL operations tests passed. No real provider probe was run.

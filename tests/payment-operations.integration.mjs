@@ -109,3 +109,17 @@ test('payout import is atomic, idempotent and detects duplicate, missing, mismat
  await save({...statement,reference:'P'+randomUUID()});
  assert.equal(await issue(),'duplicate');
 });
+
+test('health reports measured queues, unknown samples and bounded provider failures',async t=>{
+ const {run,pool}=await fixture(t,['health'],{});
+ const health=(await run('health')).rows;
+ assert.ok(health.some(row=>row.check==='Native sync pending'));
+ assert.ok(health.some(row=>row.check.includes('verified probes')));
+ const credential=(await pool.query("SELECT account_id FROM wearable_draft.payment_credentials WHERE provider='stripe'")).rows[0];
+ if(!credential){await assert.rejects(run('probe',{provider:'stripe'}));return;}
+ const check=paymentOperations(pool,transaction,config(['health']),async()=>({verification:{STRIPE_TEST_SECRET_KEY:'sk_test_'+random()}}),
+  async()=>{throw Error('private fixture');});
+ const rows=(await check({action:'probe',provider:'stripe'},headers,'127.0.0.1')).rows;
+ assert.equal(rows.find(r=>r.check==='stripe / latest probe').value,'unavailable');
+ assert.ok(!JSON.stringify(rows).includes('private fixture'));
+});

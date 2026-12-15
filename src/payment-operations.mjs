@@ -1,9 +1,10 @@
+import {health,probe} from './payment-health.mjs';
 import {payouts,exceptions,savePayout,exportLedger} from './settlements.mjs';
 import {randomUUID} from 'node:crypto';
 import {checkoutGateway} from './gateway-config.mjs';
 import {audit,ensure,paymentIdentity} from './payment-staff.mjs';
 
-const permissions={payouts:'finance',exceptions:'finance',statement:'settle',payout:'settle',ledger:'export',cases:'disputes',refresh:'disputes',attach:'evidence',submit:'submit'};
+const permissions={health:'health',probe:'health',payouts:'finance',exceptions:'finance',statement:'settle',payout:'settle',ledger:'export',cases:'disputes',refresh:'disputes',attach:'evidence',submit:'submit'};
 const sensitive=new Set(['attach','submit','payout','statement','ledger']);
 const id=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const cases=async pool=>(await pool.query(`SELECT d.id,d.provider,d.reference,d.payment_id,p.order_number,d.state,d.amount,d.currency,
@@ -15,7 +16,7 @@ const cases=async pool=>(await pool.query(`SELECT d.id,d.provider,d.reference,d.
  FROM wearable_draft.payment_disputes d JOIN sandbox_payments p ON p.id=d.payment_id
  ORDER BY (d.state='response') DESC,deadline ASC NULLS LAST,d.id`)).rows;
 
-export function paymentOperations(pool,transaction,env=process.env,connect=checkoutGateway){
+export function paymentOperations(pool,transaction,env=process.env,connect=checkoutGateway,request=fetch){
  return async(input,headers,ip)=>{
   const {action,id:key,provider,reference,revision}=input;
   ensure(Object.hasOwn(permissions,action)&&env.PAYMENT_SETTINGS_SOURCE==='admin');
@@ -25,6 +26,8 @@ export function paymentOperations(pool,transaction,env=process.env,connect=check
   await log('requested');
   try{
    let rows;
+   if(action==='probe')await probe(pool,provider,connect,env,request);
+   if(action==='health'||action==='probe')rows=await health(pool);
    if(action==='payouts')rows=await payouts(pool);
    if(action==='exceptions')rows=await exceptions(pool);
    if(action==='ledger'){

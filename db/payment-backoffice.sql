@@ -30,3 +30,9 @@ CREATE TABLE IF NOT EXISTS wearable_draft.provider_entries (
  PRIMARY KEY(payout_id,entry), CHECK(gross-fee=net)
 );
 CREATE INDEX IF NOT EXISTS provider_entry_source ON wearable_draft.provider_entries(source);
+
+CREATE TABLE IF NOT EXISTS wearable_draft.payment_checks (
+ id bigserial PRIMARY KEY, provider text NOT NULL, revision integer NOT NULL,
+ outcome text NOT NULL, latency_ms integer NOT NULL, checked_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS payment_check_lookup ON wearable_draft.payment_checks(provider,revision,checked_at DESC);

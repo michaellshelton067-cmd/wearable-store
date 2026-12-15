@@ -94,5 +94,7 @@ export function setupOperations({node,$,token}){
    a.download='sandbox-ledger.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   });
  });
+ button(actions,'Health',()=>run({action:'health'}));
+ for(const name of ['stripe','paypal'])button(actions,'Check '+name,()=>run({action:'probe',provider:name}));
  panel.append(controls,actions,finance,notice,output);
 }
