@@ -137,3 +137,7 @@ PAY-10 pushed as b6c4985. Added essential operator checks with bounded status an
 ## 2026-12-15 | PAY-12 transactional notices
 
 PAY-11 pushed as 3675e08. Four operations integrations passed including concurrent acknowledgement. No external messaging.
+
+## 2026-12-15 | PAY-13 staff controls
+
+PAY-12 pushed as 132ecf1. Extended staff attribution and permission checks across sensitive routes, blocked gateway disconnection on authorized payments, added private fail-closed behavior and retention. Six operations integrations, twelve prior payment integrations, 114 root, 25 storefront and the gateway browser passed locally. Credentials have not been provisioned externally.

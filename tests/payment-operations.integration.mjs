@@ -133,3 +133,32 @@ test('transactional notices are acknowledged once per staff member',async t=>{
  assert.ok(!(await run('notices')).rows.some(r=>r.notice===item.notice));
  assert.equal((await pool.query("SELECT FROM wearable_draft.payment_staff_events WHERE target=$1 AND result='acknowledged'",[item.notice])).rowCount,1);
 });
+
+test('staff enforcement rejects missing proof, unauthorized tasks, IP spoofing and duplicate identity',async t=>{
+ const {staffGuard}=await import('../src/payment-staff.mjs');
+ const {pool,id}=await fixture(t,[],{});
+ const env=config(['capture']);
+ let calls=0;
+ const guard=staffGuard(pool,env);
+ const action=async actor=>{assert.equal(actor,'operator');calls++;};
+ await assert.rejects(guard(headers,'127.0.0.1','configure',id,action));
+ await assert.rejects(guard({...headers,'x-forwarded-for':'127.0.0.1'},'192.0.2.1','capture',id,action));
+ await assert.rejects(guard({...headers,'x-payment-proof':token},'127.0.0.1','capture',id,action));
+ await guard(headers,'::ffff:127.0.0.1','capture',id,action);
+ env.PAYMENT_STAFF=JSON.stringify(Array(2).fill(JSON.parse(env.PAYMENT_STAFF)[0]));
+ await assert.rejects(guard(headers,'127.0.0.1','capture',id,action));
+ assert.equal(calls,1);
+ const log=(await pool.query('SELECT actor,result FROM wearable_draft.payment_staff_events WHERE target=$1 ORDER BY id',[id])).rows;
+ assert.deepEqual(log.map(e=>e.result),['requested','completed']);
+ assert.ok(log.every(e=>e.actor==='operator'));
+});
+
+test('private writes require named staff and retention preserves recent payment data',async t=>{
+ const {staffGuard}=await import('../src/payment-staff.mjs');
+ const {pool,id,run}=await fixture(t,['retention'],{});
+ await assert.rejects(staffGuard(pool,{ADMIN_MODE:'railway-private'})(headers,'127.0.0.1','configure',null,()=>assert.fail()));
+ await pool.query("UPDATE sandbox_payments SET access_hash=$1,access_until=now()-interval '1 hour' WHERE id=$2",[random(),id]);
+ await run('retain');
+ const row=(await pool.query('SELECT access_hash,amount FROM sandbox_payments WHERE id=$1',[id])).rows[0];
+ assert.deepEqual(row,{access_hash:null,amount:1200});
+});

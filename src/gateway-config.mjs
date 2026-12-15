@@ -42,7 +42,7 @@ export async function publishCredential(c,key,provider,revision,credentials,acco
  entry.credential=revision;
  if(!credentials){
   const installed=(await c.query("SELECT to_regclass('public.sandbox_payments') AS ledger")).rows[0].ledger;
-  if(installed&&(await c.query("SELECT 1 FROM public.sandbox_payments WHERE provider=$1 AND state IN ('pending','paid','refunding') LIMIT 1",[provider])).rowCount)
+  if(installed&&(await c.query("SELECT 1 FROM public.sandbox_payments WHERE provider=$1 AND state IN ('pending','authorized','paid','refunding') LIMIT 1",[provider])).rowCount)
    throw Error('Unresolved gateway payments');
   entry.enabled=false;
   await c.query('DELETE FROM wearable_draft.gateway_runtime WHERE provider=$1',[provider]);

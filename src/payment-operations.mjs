@@ -5,8 +5,9 @@ import {randomUUID} from 'node:crypto';
 import {checkoutGateway} from './gateway-config.mjs';
 import {audit,ensure,paymentIdentity} from './payment-staff.mjs';
 
-const permissions={notices:'notices',acknowledge:'notices',health:'health',probe:'health',payouts:'finance',exceptions:'finance',statement:'settle',payout:'settle',ledger:'export',cases:'disputes',refresh:'disputes',attach:'evidence',submit:'submit'};
-const sensitive=new Set(['attach','submit','payout','statement','ledger']);
+const permissions={audit:'audit',notices:'notices',acknowledge:'notices',health:'health',probe:'health',payouts:'finance',exceptions:'finance',statement:'settle',payout:'settle',ledger:'export',cases:'disputes',refresh:'disputes',attach:'evidence',submit:'submit'};
+const sensitive=new Set(['attach','submit','payout','statement','ledger','retain']);
+permissions.retain='retention';
 const id=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const cases=async pool=>(await pool.query(`SELECT d.id,d.provider,d.reference,d.payment_id,p.order_number,d.state,d.amount,d.currency,
  d.reason,d.deadline,d.submission,d.revision,d.checked_at,
@@ -27,6 +28,13 @@ export function paymentOperations(pool,transaction,env=process.env,connect=check
   await log('requested');
   try{
    let rows;
+   if(action==='retain')rows=await transaction(pool,async c=>{
+    const checks=await c.query("DELETE FROM wearable_draft.payment_checks WHERE checked_at<now()-interval '90 days'");
+    const receipts=await c.query("UPDATE wearable_draft.payment_disputes SET receipt=null WHERE receipt IS NOT NULL AND state IN ('won','lost','closed') AND checked_at<now()-interval '30 days'");
+    const links=await c.query("UPDATE sandbox_payments SET access_hash=null WHERE access_hash IS NOT NULL AND access_until<=now()");
+    return [{expired_checks:checks.rowCount,closed_receipts:receipts.rowCount,expired_links:links.rowCount}];
+   });
+   if(action==='audit')rows=(await pool.query('SELECT actor,action,target,result,created_at FROM wearable_draft.payment_staff_events ORDER BY id DESC LIMIT 200')).rows;
    if(action==='notices'||action==='acknowledge')rows=await notices(pool,transaction,actor,action==='acknowledge'?input.notice:undefined);
    if(action==='probe')await probe(pool,provider,connect,env,request);
    if(action==='health'||action==='probe')rows=await health(pool);

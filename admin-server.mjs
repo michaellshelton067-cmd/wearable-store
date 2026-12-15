@@ -1,3 +1,4 @@
+import {checkPaymentIP} from './src/payment-staff.mjs';
 import {CustomerError} from './src/admin-customers.mjs';
 import http from 'node:http';
 import {reconcileInventory} from './src/provider-status.mjs';
@@ -46,6 +47,11 @@ const asset=path==='/payment-operations.js'?['payment-operations.js','text/javas
  const role=adminRole(req.headers.authorization,runtime);
  if(!role)return json(res,401,{error:'Admin token required'});
  if(!canAccess(role,req.method,path))return json(res,403,{error:'Read-only session'});
+ if(path.startsWith('/api/admin/payments')){
+  try{checkPaymentIP(process.env,req.socket.remoteAddress);}
+  catch{return json(res,403,{error:'Payment access denied'});}
+ }
+ const guard=(grant,target,fn)=>stores.guard(req.headers,req.socket.remoteAddress,grant,target,fn);
  if(path==='/api/admin/payments/operations'&&req.method==='POST'){
   if(!stores.operations||role!=='editor')return json(res,403,{error:'Payment access required'});
   try{return json(res,200,await stores.operations(await body(req),req.headers,req.socket.remoteAddress));}
@@ -57,7 +63,7 @@ const asset=path==='/payment-operations.js'?['payment-operations.js','text/javas
   if(!stores.refunds)return json(res,503,{error:'PostgreSQL required'});
   try{
    if(req.method==='GET')return json(res,200,await stores.refunds.overview(refundRoute[1]));
-   if(req.method==='POST')return json(res,200,await stores.refunds.change(refundRoute[1],await body(req)));
+   if(req.method==='POST')return json(res,200,await guard('refund',refundRoute[1],async actor=>stores.refunds.change(refundRoute[1],await body(req),actor)));
   }catch{return json(res,409,{error:'Refund not confirmed. Review the current request and permissions before retrying.'});}
  }
  if(path.startsWith('/api/admin/payments/transactions/')){
@@ -68,7 +74,7 @@ const asset=path==='/payment-operations.js'?['payment-operations.js','text/javas
    if(req.method==='POST'&&path.endsWith('/transactions/search'))return json(res,200,await tx.list(await body(req),editor));
    if(req.method==='POST'&&path.endsWith('/transactions/export')){
     if(!editor||process.env.PAYMENT_EXPORT_ENABLED!=='true')return json(res,403,{error:'Export disabled'});
-    const csv=await tx.exportPage(await body(req));
+    const csv=await guard('export',null,async()=>tx.exportPage(await body(req)));
     res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="sandbox-payments.csv"'});
     return res.end(csv);
    }
@@ -76,8 +82,8 @@ const asset=path==='/payment-operations.js'?['payment-operations.js','text/javas
     const detail=await tx.detail(match[1],editor);
     return detail?json(res,200,detail):json(res,404,{error:'Payment not found'});
    }
-   if(editor&&match?.[2]==='/replay'&&req.method==='POST')return json(res,200,await tx.replay(match[1],(await body(req)).sequence));
-   if(editor&&match?.[2]==='/verify'&&req.method==='POST')return json(res,200,await tx.verify(match[1]));
+   if(editor&&match?.[2]==='/replay'&&req.method==='POST')return json(res,200,await guard('replay',match[1],async()=>tx.replay(match[1],(await body(req)).sequence)));
+   if(editor&&match?.[2]==='/verify'&&req.method==='POST')return json(res,200,await guard('verify',match[1],()=>tx.verify(match[1])));
    return json(res,404,{error:'Unknown transaction route'});
   }catch(error){
    if(error.message==='Invalid transaction filters')return json(res,422,{error:'Invalid filters'});
@@ -118,19 +124,19 @@ const asset=path==='/payment-operations.js'?['payment-operations.js','text/javas
   if(!stores.manual||process.env.PAYMENT_SETTINGS_SOURCE!=='admin')return json(res,503,{error:'Managed payments required'});
   try{
    if(req.method==='GET')return json(res,200,await stores.manual.overview());
-   if(req.method==='POST')return json(res,200,await stores.manual.save(await body(req)));
+   if(req.method==='POST')return json(res,200,await guard('configure','manual.save',async()=>stores.manual.save(await body(req))));
   }catch(error){return error.message==='Revision conflict'?json(res,409,{error:'Refresh to see updated methods.'}):json(res,422,{error:'Check titles, instructions and manual settings.'});}
  }
  if(path==='/api/admin/payments/settings'&&req.method==='POST'){
   if(!stores.payments)return json(res,503,{error:'PostgreSQL required'});
-  try{return json(res,200,await stores.payments.settings(await body(req)));}
+  try{return json(res,200,await guard('configure','payments.settings',async()=>stores.payments.settings(await body(req))));}
   catch(error){return error.message==='Revision conflict'?json(res,409,{error:'Configuration or credentials changed. Refresh and review before saving.'}):json(res,422,{error:'Check gateway readiness, sandbox keys and display settings.'});}
  }
  if(path==='/api/admin/payments'){
   if(req.method==='GET')return json(res,200,stores.payments?await stores.payments.status():{enabled:false,providers:[],history:[]});
   if(req.method==='POST'){
    if(!stores.payments)return json(res,503,{error:'PostgreSQL required'});
-   try{return json(res,200,await stores.payments.change(await body(req)));}
+   try{return json(res,200,await guard('configure','payments.change',async()=>stores.payments.change(await body(req))));}
    catch(e){if(e.message==='Unresolved gateway payments')return json(res,409,{error:'Disable new checkout instead. Existing payments still need this connection.'});return e.message==='Revision conflict'?json(res,409,{error:'Refresh before retrying'}):json(res,400,{error:'Sandbox change failed. Check credentials, account identity and vault configuration.'});}
   }
  }

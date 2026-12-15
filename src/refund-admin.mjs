@@ -41,10 +41,11 @@ export function refundAdmin(pool,transaction,env=process.env,fetchImpl=fetch){
   const remaining=(!row.medusa_order_id||(row.synced_at&&row.native_refunded===row.refunded_minor))&&row.state==='paid'&&row.captured&&!row.refund_hold?row.amount-row.refunded_minor:0;
   return {remaining,requests:row.requests,hold:row.refund_hold,reasons};
  }
- async function change(id,{action,requestId,amount,reason,token}){
+ async function change(id,{action,requestId,amount,reason,token},staffId){
   requireValid(['request','approve','reject','retry'].includes(action));
   requireValid(typeof requestId==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestId));
   const actor=authenticate(staff,token,action==='request'?'request':'review');
+  if(staffId!==undefined)requireValid(actor.id===staffId);
   const reserve=await transaction(pool,async c=>{
    const p=(await c.query('SELECT * FROM sandbox_payments WHERE id=$1 FOR UPDATE',[id])).rows[0];
    const prior=(await c.query('SELECT * FROM sandbox_refund_requests WHERE id=$1',[requestId])).rows[0];

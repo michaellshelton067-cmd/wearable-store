@@ -1,7 +1,14 @@
 import {setupOperations} from '/payment-operations.js';
 import {setupCustomers} from '/customers.js';
 const $=id=>document.getElementById(id);let readOnly=true,token='',rows=[],selected=null;const edit=$('edit'),fmt=v=>v===null?'—':(v/100).toFixed(2);const moneyFields=['price_cents','cost_cents','shipping_cents','fees_cents','ads_cents','returns_reserve_cents'];
-const api=async(path,opts={})=>{const r=await fetch('/api/admin/'+path,{...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};
+function paymentProof(){
+ const staff=$('payment-staff'),proof=$('payment-proof');
+ if(!staff?.value)return {};
+ const headers={'X-Payment-Staff':staff.value.trim(),'X-Payment-Proof':proof.value.trim()};
+ proof.value='';
+ return headers;
+}
+const api=async(path,opts={})=>{const r=await fetch('/api/admin/'+path,{...opts,headers:{...(opts.method==='POST'&&path.startsWith('payments')&&!path.endsWith('/search')?paymentProof():{}),Authorization:'Bearer '+token,'Content-Type':'application/json'}});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function render(){const q=$('search').value.toLowerCase(),f=$('finish').value;$('rows').replaceChildren();for(const v of rows.filter(v=>(!f||v.finish===f)&&`${v.sku} ${v.finish} ${v.size}`.toLowerCase().includes(q))){const tr=node('tr');for(const value of [v.sku,v.finish,v.size,v.stock_quantity??'—',fmt(v.retail_price_cents),v.gtin??'—'])tr.append(node('td',value));const cell=node('td'),btn=node('button',readOnly?'View':'Edit');btn.type='button';btn.onclick=()=>select(v);cell.append(btn);tr.append(cell);$('rows').append(tr);}}
 function select(v){selected=v;$('selection').textContent=v.sku+' · Revision '+v.revision;edit.querySelector('fieldset').disabled=readOnly;for(const k of ['gtin','stock_quantity','retail_price_cents','supplier_cost_cents','source_note'])edit.elements[k].value=v[k]===null?'':k.endsWith('_cents')?fmt(v[k]):v[k];$('editstatus').textContent='';}
@@ -286,7 +293,7 @@ $('tx-next').onclick=()=>{txPage++;loadTransactions();};
 $('tx-export').onclick=async()=>{
  if(!confirm('Download the current page of up to 25 sandbox transactions?'))return;
  try{
-  const r=await fetch('/api/admin/'+txAPI+'export',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...txFilters,page:txPage,snapshot:txSnapshot})});
+  const r=await fetch('/api/admin/'+txAPI+'export',{method:'POST',headers:{...paymentProof(),Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...txFilters,page:txPage,snapshot:txSnapshot})});
   if(!r.ok)throw Error('Export unavailable');
   const link=node('a');link.href=URL.createObjectURL(await r.blob());link.download='sandbox-payments.csv';link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);

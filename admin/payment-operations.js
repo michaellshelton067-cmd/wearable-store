@@ -11,6 +11,7 @@ export function setupOperations({node,$,token}){
   return input;
  };
  const staff=field(controls,'Staff credential','password'),proof=field(controls,'Step-up credential','password');
+ staff.id='payment-staff';proof.id='payment-proof';
  const button=(parent,title,handler)=>{
   const b=node('button',title);
   b.type='button';b.onclick=handler;parent.append(b);
@@ -108,5 +109,10 @@ export function setupOperations({node,$,token}){
   }
  };
  button(actions,'Payment notices',()=>run({action:'notices'},inbox));
+ button(actions,'Staff audit',()=>run({action:'audit'}));
+ button(actions,'Apply retention',()=>{
+  if(confirm('Remove probes older than 90 days, closed evidence references after 30 days and expired link digests?'))run({action:'retain'});
+ });
+ button(controls,'Clear credentials',()=>{staff.value='';proof.value='';output.replaceChildren();});
  panel.append(controls,actions,finance,notice,output);
 }

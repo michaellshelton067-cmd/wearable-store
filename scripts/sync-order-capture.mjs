@@ -1,4 +1,5 @@
 import {reconcile} from '../src/provider-payments.mjs';
+import {staffGuard} from '../src/payment-staff.mjs';
 import pg from 'pg';
 import {checkoutGateway} from '../src/gateway-config.mjs';
 import {orderMode,syncCapture,recheckOrders,settleOrder} from '../src/order-payment.mjs';
@@ -13,7 +14,8 @@ export async function runCaptureSync(id,apply){
   const {gateway}=await checkoutGateway(pool);
   if(env.SANDBOX_AUTH_ACTION){
    if(!id||env.SANDBOX_RECHECK_ORDERS==='true')throw Error('Single payment required');
-   return await settleOrder(pool,gateway,id,env.SANDBOX_AUTH_ACTION,apply);
+   return await staffGuard(pool,env)({'x-payment-staff':env.PAYMENT_OPERATOR_TOKEN,'x-payment-proof':env.PAYMENT_OPERATOR_PROOF},
+    '127.0.0.1',env.SANDBOX_AUTH_ACTION,id,()=>settleOrder(pool,gateway,id,env.SANDBOX_AUTH_ACTION,apply));
   }
   if(id===undefined && env.SANDBOX_RECHECK_ORDERS==='true')return await recheckOrders(pool,gateway,apply);
   const {state}=await reconcile(pool,gateway,id);
