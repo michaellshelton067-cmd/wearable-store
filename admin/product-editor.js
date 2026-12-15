@@ -1,5 +1,5 @@
 import {resolveMetadata,searchPreview} from '/product-metadata.mjs';
-import {groups,inspect,localizedFields} from './product-rules.mjs';
+import {groups,inspect,localizedFields,choices} from './product-rules.mjs';
 
 export function productEditor({api,node,$,refresh}){
   const host=$('product-edit');
@@ -36,8 +36,8 @@ export function productEditor({api,node,$,refresh}){
       current.setAttribute('aria-pressed',String(!group.hidden));nav.append(current);
       for(const [key,label] of Object.entries(entries)){
         const wrap=node('label',label);
-        const input=node(key==='intent'?'select':name==='Content'||key==='attributes'?'textarea':'input');
-        if(key==='intent')for(const option of ['','transactional','commercial','informational'])
+        const input=node(choices[key]?'select':name==='Content'||key==='attributes'?'textarea':'input');
+        if(choices[key])for(const option of ['',...choices[key]])
           input.add(new Option(option,option));
         if(['width','height','length','weight'].includes(key)){input.type='number';input.min='1';}
         input.name=key;
@@ -256,6 +256,9 @@ export function productEditor({api,node,$,refresh}){
       const routes=node('details');
       routes.append(node('summary','Private URL and redirect preview'));
       for(const r of row.routes)routes.append(node('p',r.path+(r.redirect?' ? '+r.redirect:' ? current')));
+      for(const p of row.discovery?.pages||[])routes.append(node('p',p.path+' ? canonical '+(p.canonical||'unverified')+
+        ' ? intended '+(p.intended.index?'index':'noindex')+' ? enforced '+p.robots+' ? observed unknown'));
+      for(const issue of row.discovery?.issues||[])routes.append(node('p',issue.reason));
       form.append(routes);
     }
     function values(){

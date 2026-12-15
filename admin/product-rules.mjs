@@ -6,12 +6,15 @@ export const groups={
   Content:{summary:'Short description',intro:'Introduction',features:'Features',description:'Description',specs:'Specifications',box:'Box contents',compatibility:'Compatibility',sizing:'Sizing',delivery:'Delivery',returns:'Warranty and returns',faq:'FAQ',comparison:'Comparison'},
   Shipping:{width:'Width (mm)',height:'Height (mm)',length:'Length (mm)',weight:'Weight (g)',shipping:'Shipping profile'},
   Attributes:{attributes:'Typed attributes (one name|type|value per line, type text, number or boolean)'},
+  Discovery:{canonical:'Approved HTTPS canonical override',indexing:'Intended indexing',follow:'Intended link policy',snippet:'Snippet policy',imagePreview:'Image preview',variantPolicy:'Variant landing pages'},
   Social:{socialTitle:'Social title',socialDescription:'Social description'},
   SEO:{topic:'Primary topic',secondary:'Secondary topics',intent:'Search intent',title:'Title override',meta:'Description override'}
 };
+export const choices={intent:['transactional','commercial','informational'],indexing:['index','noindex'],follow:['follow','nofollow'],
+  snippet:['allow','nosnippet'],imagePreview:['none','standard','large'],variantPolicy:['parent','separate']};
 export const permissions={
   ...Object.fromEntries(Object.entries(groups).flatMap(([group,items])=>Object.keys(items).map(key=>[key,
-    ({General:'commerce',Content:'content',Shipping:'commerce',Attributes:'commerce',Social:'seo',SEO:'seo'})[group]]))),
+    ({General:'commerce',Content:'content',Shipping:'commerce',Attributes:'commerce',Discovery:'seo',Social:'seo',SEO:'seo'})[group]]))),
   translation:'content',gallery:'media',prices:'price',variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
 };
 export const localizedFields={name:'Name / H1',slug:'Handle',...groups.Content,...groups.SEO,...groups.Social,related:'Related product IDs (comma separated)'};
@@ -68,7 +71,7 @@ export function inspect(fields){
       }
     }
     if(key==='slug'&&!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value))issue(key,'Invalid handle','Use lowercase letters, digits and hyphens','blocker');
-    if(key==='intent'&&!['transactional','commercial','informational'].includes(value))issue(key,'Invalid intent','Choose a search intent','blocker');
+    if(Object.hasOwn(choices,key)&&!choices[key].includes(value))issue(key,'Invalid policy','Choose a supported value','blocker');
     if(key==='attributes'){
       const names=new Set();
       for(const line of value.split('\n')){

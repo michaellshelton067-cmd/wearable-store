@@ -203,3 +203,7 @@ After e8f08d7. Added product_route and product_route_event, private preview of c
 ## 2026-12-15 | PROD-12 metadata previews
 
 After a4b6b2a. Shared resolution for inherited, overridden and social fields, approximate mobile and desktop previews, escaped server head and duplicate metadata, copy and topic warnings across unarchived proposals. Root 123 and four catalog integrations passed. No migration, revert code to roll back. Next.js rendered parity and review of active localized pages remain open.
+
+## 2026-12-15 | PROD-13 discovery policy
+
+After 34d5a78. Added intended robots controls under SEO grants, default parent or separate variant candidates, private HTTPS origin checks, reciprocal alternates and redirect exclusion. No schema changes. Revert code and leave private noindex in force. Root 125 and four catalog integrations passed. PRIVATE_PRODUCT_ORIGIN must be a trusted HTTPS .internal origin, absent by default. Unknown observed indexing stays null. Approved cross-page targets await activation records, actual rendered canonicals remain open.

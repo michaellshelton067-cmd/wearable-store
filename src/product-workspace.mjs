@@ -1,3 +1,4 @@
+import {discovery} from './product-discovery.mjs';
 import {metadataChecks,renderedMetadata} from './product-metadata.mjs';
 import {reserveRoute,routesFor,routePath} from './product-routes.mjs';
 import {assetRequest,galleryValid} from './product-assets.mjs';
@@ -130,6 +131,10 @@ export function productWorkspace(pool,transaction) {
     check(changed.length,422,'No changes');
     const next={...row,status:archive?'archived':'draft',revision:revision+1,fields:{...row.fields,...patch}};
     if(patch?.slug!==undefined)check(await reserveRoute(c,next,'en',patch.slug,operation,actor),409,'Reserved or conflicting handle');
+    if(next.fields.canonical){
+      const result=discovery({...next,routes:await routesFor(c,id)});
+      check(result.pages.some(p=>p.locale==='en')&&!result.issues.length,422,'Unverified canonical target');
+    }
     if(patch?.translation){
       const {locale,content}=patch.translation;
       if(content.slug!==undefined){
@@ -215,6 +220,7 @@ export function productWorkspace(pool,transaction) {
       row.overlap=await metadataChecks(pool,row);
       row.head=renderedMetadata(row.fields);
       row.routes=await routesFor(pool,id);
+      row.discovery=discovery(row);
       row.inventory=await observeStock(pool,row).catch(()=>null);
       if(actor.can('price')){
         row.pricing=await priceContext(row).catch(()=>null);
