@@ -143,3 +143,7 @@ Manual receipts require receipts for listing, collect for entry and confirm for 
 New synchronized captures retain Medusa line IDs and totals. A refund request may allocate a custom amount to one captured line within both the line balance and total balance. Credit records appear after native refund verification. These records are sandbox evidence only. No automatic inventory adjustments, alternate tender reimbursement or spendable store credit. A physical return needs the separate native return and inventory workflow. No verified store credit redemption service is installed. Do not model store credit as a provider refund.
 
 External gates remain merchant identity and eligibility, connected settlement, disputes, private webhook delivery and recovery. Test fixtures cannot establish those outcomes. Hosted acceptance stays disabled.
+
+## Product administration handoff
+
+See [PROD-01 through PROD-20](product-roadmap.md) for the implementation sequence. Keep external payment verification separate from product planning.
