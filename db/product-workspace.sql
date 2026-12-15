@@ -17,3 +17,10 @@ CREATE TABLE IF NOT EXISTS wearable_draft.product_history (
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (id,revision)
 );
+CREATE TABLE IF NOT EXISTS wearable_draft.product_creation (
+  operation uuid PRIMARY KEY,
+  actor text NOT NULL,
+  request jsonb NOT NULL,
+  product_id text REFERENCES wearable_draft.product_identity,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

@@ -33,3 +33,10 @@ button:disabled{opacity:.55;cursor:default}
 #transactions a{color:#225535}
 
 .payment-scroll{overflow:auto;max-width:100%;max-height:32rem}.payment-scroll td{max-width:24rem;overflow-wrap:anywhere}#payment-operations .controls{display:flex;gap:.75rem;flex-wrap:wrap;align-items:end}#payment-operations article{padding:1rem;border-top:1px solid #adbcb3}
+#product-edit nav{display:flex;flex-wrap:wrap;gap:.4rem;position:sticky;top:0;background:white;padding:.5rem;z-index:1}
+#product-edit button[aria-pressed=true]{outline:3px solid #82620b}
+.product-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:1rem;align-items:start}
+.product-layout section{position:sticky;top:6rem;max-height:65vh;overflow:auto;overflow-wrap:anywhere}
+.product-layout label,.product-layout section button{display:block;width:100%;margin-block:.75rem;text-align:left;white-space:normal}
+.product-layout fieldset{min-width:0}
+@media(max-width:740px){.product-layout{grid-template-columns:minmax(0,1fr)}.product-layout section{position:static}}

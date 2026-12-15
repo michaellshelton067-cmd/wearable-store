@@ -10,7 +10,7 @@ test('private products require scoped staff, hide costs and serialize revisions'
   const database='wearable_product_ci';
   const pool=new pg.Pool({database,host:'127.0.0.1',user:'ci'});
   const {rows:[{product_id:id},{product_id:other}]}=await pool.query(
-    'SELECT product_id FROM wearable_draft.product_identity ORDER BY product_id');
+    'SELECT product_id FROM wearable_draft.product_identity WHERE legacy_key NOT LIKE $$private-draft-%$$ ORDER BY product_id');
   const secret=()=>randomBytes(32).toString('hex');
   const tokens=[secret(),secret(),secret()],reader=secret();
   const staff=tokens.map((token,i)=>({id:'staff-'+i,products:[id],
@@ -78,6 +78,14 @@ test('private products require scoped staff, hide costs and serialize revisions'
         await tab.goBack();
         await tab.waitForSelector('#product-rows tr');
         assert.equal(await tab.inputValue('#product-query [name=q]'),'OR5');
+        await tab.getByRole('button',{name:'Edit',exact:true}).first().click();
+        await tab.locator('#product-edit nav').getByText('Content',{exact:true}).click();
+        const description='Updated '+randomUUID();
+        await tab.fill('#product-edit [name=description]',description);
+        await tab.getByLabel('Reason for change',{exact:true}).first().fill('Browser check');
+        await tab.locator('#product-edit').getByText('Save draft').click();
+        await tab.waitForSelector('#product-edit form',{state:'detached'});
+        assert.equal((await (await call(0)).json()).fields.description,description);
       }finally{await browser.close();}
     }
     assert.equal(rows[0].actor,staff[winner].id);

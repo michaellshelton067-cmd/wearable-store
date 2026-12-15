@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {setTimeout as delay} from 'node:timers/promises';
+import {randomUUID,randomBytes} from 'node:crypto';
+import pg from 'pg';
+import {openPostgresDrafts} from '../src/postgres-drafts.mjs';
+
+test('Medusa native drafts are private and retry safe',{timeout:300000},async()=>{
+  const db=new URL(process.env.DATABASE_URL);
+  assert.equal(process.env.STACK_CI_TEST,'true');
+  assert.equal(db.hostname,'127.0.0.1');
+  assert.equal(db.username,'ci');
+  assert.equal(db.pathname,'/wearable_medusa');
+  assert.equal(new URL(process.env.REDIS_URL).hostname,'127.0.0.1');
+  const client=new pg.Client({connectionString:db.href});
+  await client.connect();
+  assert.equal((await client.query("SELECT 1 FROM pg_database WHERE datname='wearable_medusa_preprod05'")).rowCount,1);
+  db.pathname='/wearable_product_ci';
+  const stores=await openPostgresDrafts(db.href);
+  process.env.MEDUSA_INTERNAL_URL='http://127.0.0.1:9095';
+  process.env.MEDUSA_PRODUCT_DRAFT_TOKEN=randomBytes(32).toString('hex');
+  const server=spawn(process.execPath,['../../node_modules/@medusajs/cli/cli.js','start','--host','127.0.0.1'],{
+    cwd:'providers/medusa/.medusa/server',env:{...process.env,NODE_ENV:'production',PORT:'9095'},stdio:'ignore'});
+  try{
+    for(let i=0;i<200;i++){
+      assert.equal(server.exitCode,null);
+      if(await fetch(process.env.MEDUSA_INTERNAL_URL+'/health').then(r=>r.ok).catch(()=>false))break;
+      await delay(1000);
+    }
+    const response=await fetch(process.env.MEDUSA_INTERNAL_URL+'/internal/product-drafts',{method:'POST'});
+    assert.equal(response.status,403);
+    const actor={id:'test',can:()=>true,scope:null};
+    const input={operation:randomUUID(),reason:'Integration test',revision:0,patch:{
+      name:'Loose tea',slug:'loose-tea',topic:'tea',intent:'transactional',cost:123,
+      description:'Loose leaf tea',attributes:'Organic|boolean|false'}};
+    const [one,retry]=await Promise.all([stores.products.create(actor,input),stores.products.create(actor,input)]);
+    assert.equal(one.id,retry.id);
+    const copy=await stores.products.create(actor,{source:one.id,sourceRevision:1,patch:{name:'More tea'},
+      reason:'Duplicate',operation:randomUUID(),revision:0});
+    assert.notEqual(one.id,copy.id);
+    assert.equal(copy.fields.cost,undefined);
+    assert.equal(copy.fields.slug,undefined);
+    assert.equal(copy.fields.description,input.patch.description);
+    const archived=await stores.products.save(one.id,actor,{revision:1,action:'archive',operation:randomUUID(),reason:'Retire'});
+    assert.equal(archived.status,'archived');
+    const {rows}=await client.query(`SELECT p.id,p.status FROM product p
+      LEFT JOIN product_sales_channel s ON s.product_id=p.id
+      WHERE p.id=ANY($1) AND s.sales_channel_id IS NULL`,[[one.id,copy.id]]);
+    assert.equal(rows.length,2);
+    assert.ok(rows.every(r=>r.status==='draft'));
+  }finally{server.kill();await stores.close();await client.end();}
+});
