@@ -1,3 +1,4 @@
+import {CustomerError} from './src/admin-customers.mjs';
 import http from 'node:http';
 import {reconcileInventory} from './src/provider-status.mjs';
 import { adminRuntime,adminRole,canAccess,isAllowedRequest } from './src/admin-runtime.mjs';
@@ -33,7 +34,8 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  const path=new URL(req.url,'http://localhost').pathname;
  if(req.method==='GET'&&path==='/healthz'&&runtime.privateMode&&(req.headers.host==='healthcheck.railway.app'||isAllowedRequest(req.headers,host))){try{await stores.ping();return json(res,200,{status:'ready'});}catch{return json(res,503,{status:'unavailable'});}}
  if(!isAllowedRequest(req.headers,host))return json(res,403,{error:'Private access only'});
-const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
+const screen=path==='/admin'||/^\/admin\/customers(?:\/(?:new|[a-f0-9-]{36}))?$/.test(path);
+const asset=screen?['index.html','text/html; charset=utf-8']:path==='/customers.js'?['customers.js','text/javascript']:Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
  if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectDraftCatalog(await db.list()));
  if(path==='/api/internal/editorial'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true'){
   const [pages,media,cms]=await Promise.all([
@@ -52,6 +54,28 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
   try{return json(res,200,stores.sandboxReport?await stores.sandboxReport():null);}
   catch{return json(res,503,{error:'Sandbox ledger unavailable'});}
  }
+ if(path.startsWith('/api/admin/customers')){
+  if(!stores.customers||process.env.ADMIN_CUSTOMERS_ENABLED!=='true')return json(res,503,{error:'Customer management unavailable'});
+  try{
+   const root='/api/admin/customers';
+   const match=path.match(/^\/api\/admin\/customers\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/);
+   if(match&&req.method==='GET')return json(res,200,await stores.customers.get(match[1]));
+   const search=path===root+'/search'&&req.method==='POST';
+   const create=path===root&&req.method==='POST';
+   if(search||create||(match&&req.method==='PATCH')){
+    if(!search&&process.env.CATALOG_WRITES_PAUSED==='true')return json(res,503,{error:'Maintenance: customer edits paused'});
+    let input;
+    try{input=await body(req);}catch{return json(res,400,{error:'Invalid customer request'});}
+    if(!input||typeof input!=='object'||Array.isArray(input))return json(res,422,{error:'Invalid customer form'});
+    if(search)return json(res,200,await stores.customers.list(input));
+    return json(res,create?201:200,await stores.customers.save(match?.[1],input));
+   }
+   return json(res,404,{error:'Unknown customer route'});
+  }catch(e){
+   if(e instanceof CustomerError)return json(res,e.status,{error:e.message});
+   return json(res,503,{error:'Customer storage unavailable'});
+  }
+ }
  if(path==='/api/admin/payments'){
   if(req.method==='GET')return json(res,200,stores.payments?await stores.payments.status():{enabled:false,providers:[],history:[]});
   if(req.method==='POST'){
@@ -60,6 +84,7 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
    catch(e){return e.message==='Revision conflict'?json(res,409,{error:'Refresh before retrying'}):json(res,400,{error:'Sandbox change failed. Check credentials, account identity and vault configuration.'});}
   }
  }
+ if(req.method==='GET'&&path==='/api/admin/features')return json(res,200,{customers:role==='editor'&&!!stores.customers&&process.env.ADMIN_CUSTOMERS_ENABLED==='true'});
  if(req.method==='GET'&&path==='/api/admin/session')return json(res,200,{role});
  if(process.env.CATALOG_WRITES_PAUSED==='true'&&req.method==='PATCH')return json(res,503,{error:'Catalog maintenance: edits paused'});
  if(req.method==='GET'&&path==='/api/admin/workspace'){const workspace=workspaceStatus(await db.list(),await editorial.list());const providers=await providerStatus();workspace.integrations=workspace.integrations.map(i=>providers.find(p=>p.name===i.name)??(i.name==='PostgreSQL'&&usePostgres?{name:i.name,status:'connected_read_only'}:i));return json(res,200,{...workspace,storage_backend:usePostgres?'postgresql':'sqlite'});}

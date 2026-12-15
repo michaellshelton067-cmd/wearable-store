@@ -1,3 +1,4 @@
+import {customerStore} from './admin-customers.mjs';
 import {providerReport} from './provider-report.mjs';
 import {sandboxReport} from './sandbox-payment-ledger.mjs';
 import {paymentAdmin} from './payment-admin.mjs';
@@ -67,5 +68,5 @@ export async function openPostgresDrafts(connectionString){
  if(typeof connectionString!=='string'||!/^postgres(?:ql)?:\/\//.test(connectionString))throw Error('A PostgreSQL connection URL is required');
  const {Pool}=await import('pg');const pool=new Pool({connectionString,max:5,connectionTimeoutMillis:5000,statement_timeout:10000,idleTimeoutMillis:30000});
  pool.on('error',()=>console.error('PostgreSQL idle connection error'));
- try{await initializeDraftSchema(pool);return {...postgresDraftStores(pool),payments:paymentAdmin(pool,transaction),sandboxReport:()=>sandboxReport(pool),providerReport:()=>providerReport(pool),ping:()=>pool.query('SELECT 1'),close:()=>pool.end()};}catch(e){await pool.end();throw e;}
+ try{await initializeDraftSchema(pool);return {...postgresDraftStores(pool),customers:customerStore(pool,transaction),payments:paymentAdmin(pool,transaction),sandboxReport:()=>sandboxReport(pool),providerReport:()=>providerReport(pool),ping:()=>pool.query('SELECT 1'),close:()=>pool.end()};}catch(e){await pool.end();throw e;}
 }

@@ -59,3 +59,25 @@ CREATE TABLE IF NOT EXISTS wearable_draft.payment_history (
  actor text NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS wearable_draft.customers (
+ id uuid PRIMARY KEY,
+ name text NOT NULL,
+ email text UNIQUE,
+ phone text UNIQUE,
+ note text NOT NULL DEFAULT '',
+ tags text[] NOT NULL DEFAULT '{}',
+ revision integer NOT NULL DEFAULT 1,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS customers_created ON wearable_draft.customers(created_at DESC,id);
+CREATE TABLE IF NOT EXISTS wearable_draft.customer_events (
+ id bigserial PRIMARY KEY,
+ customer_id uuid NOT NULL REFERENCES wearable_draft.customers(id),
+ revision integer NOT NULL,
+ kind text NOT NULL,
+ actor text NOT NULL,
+ fields text[] NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(customer_id,revision)
+);

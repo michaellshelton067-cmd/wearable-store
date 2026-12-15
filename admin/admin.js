@@ -1,3 +1,4 @@
+import {setupCustomers} from '/customers.js';
 const $=id=>document.getElementById(id);let readOnly=true,token='',rows=[],selected=null;const edit=$('edit'),fmt=v=>v===null?'—':(v/100).toFixed(2);const moneyFields=['price_cents','cost_cents','shipping_cents','fees_cents','ads_cents','returns_reserve_cents'];
 const api=async(path,opts={})=>{const r=await fetch('/api/admin/'+path,{...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
@@ -19,6 +20,8 @@ $('connect').onclick=async()=>{
   $('workspace').hidden=false;
   $('login').hidden=true;
   $('token').value='';
+  if(!readOnly&&(await api('features').catch(()=>({}))).customers)setupCustomers({api,node,$});
+  else if(location.pathname.startsWith('/admin/customers'))$('session-role').textContent+=' Customer access unavailable.';
  }catch(e){token='';$('connection').textContent=e.message;}
  finally{$('connect').disabled=false;}
 };
@@ -201,3 +204,30 @@ async function loadTransactions(){
  finally{button.disabled=false;}
 }
 $('transactions-refresh').onclick=loadTransactions;
+
+const quick=$('quick-find'),results=$('quick-results');
+$('disconnect').onclick=()=>location.replace('/admin');
+addEventListener('keydown',event=>{
+ if($('workspace').hidden)return;
+ if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
+  event.preventDefault();quick.focus();quick.select();
+ }
+ if(event.key==='Escape'&&document.activeElement===quick){quick.value='';results.replaceChildren();}
+});
+quick.oninput=()=>{
+ const query=quick.value.trim().toLowerCase();
+ results.replaceChildren();
+ if(!query)return;
+ for(const link of document.querySelectorAll('nav a:not([hidden])')){
+  if(!link.textContent.toLowerCase().includes(query))continue;
+  const button=node('button',link.textContent);
+  button.onclick=()=>link.click();
+  results.append(button);
+ }
+ for(const row of rows.filter(v=>v.sku.toLowerCase().includes(query)).slice(0,10)){
+  const button=node('button',row.sku);
+  button.onclick=()=>{select(row);$('editor').scrollIntoView();};
+  results.append(button);
+ }
+ if(!results.childElementCount)results.textContent='No matching sections or SKUs.';
+};

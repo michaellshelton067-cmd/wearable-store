@@ -25,7 +25,7 @@ export function adminRole(header,runtime){
 }
 export function canAccess(role,method,path){
  if(role==='editor')return true;
- if(role!=='reader')return false;
+ if(role!=='reader'||path.startsWith('/api/admin/customers'))return false;
  return method==='GET'||(method==='POST'&&path==='/api/admin/contribution');
 }
 export function isAuthorized(header,token){
