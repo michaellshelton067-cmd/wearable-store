@@ -484,16 +484,20 @@ async function renderRefunds(panel,id){
  if(!data)return;
  const hold=data.requests.find(r=>r.id===data.hold);
  panel.append(node('h4','Original-method sandbox refunds'));
- for(const row of data.requests)panel.append(node('p',row.status+' / USD '+(row.amount/100).toFixed(2)+' / '+row.reason+' / '+row.requester+(row.reviewer?' / '+row.reviewer:'')));
+ for(const note of data.credits||[])panel.append(node('p','Sandbox credit note '+note.id+' / USD '+(note.amount/100).toFixed(2)));
+ for(const row of data.requests)panel.append(node('p',(row.line_id?row.line_id+' / ':'')+row.status+' / USD '+(row.amount/100).toFixed(2)+' / '+row.reason+' / '+row.requester+(row.reviewer?' / '+row.reviewer:'')));
  if(!hold&&!data.remaining)return;
  const form=node('form'),amount=node('input'),reason=node('select'),credential=node('input'),status=node('p');
  const requestId=hold?.id||refundId();
+ const line=node('select');line.add(new Option('Custom amount',''));
+ for(const item of data.lines||[])line.add(new Option(item.id+' / USD '+(item.amount/100).toFixed(2),item.id));
  function field(title,input){
   const label=node('label',title);
   label.append(input);form.append(label);
  }
  if(!hold){
   amount.type='number';amount.min='0.01';amount.step='0.01';amount.max=amount.value=(data.remaining/100).toFixed(2);amount.required=true;
+  if(line.options.length>1)field('Order line',line);
   field('Refund amount (USD)',amount);
   for(const value of data.reasons)reason.add(new Option(value.replaceAll('_',' '),value));
   field('Reason',reason);
@@ -515,7 +519,7 @@ async function renderRefunds(panel,id){
   const token=credential.value;credential.value='';
   for(const control of form.elements)control.disabled=true;
   try{
-   await api(endpoint,{method:'POST',body:JSON.stringify({requestId,action,amount:cents,reason:reason.value,token})});
+   await api(endpoint,{method:'POST',body:JSON.stringify({requestId,action,amount:cents,lineId:line.value||null,reason:reason.value,token})});
    if(panel.isConnected){await showTransaction();await loadTransactions();}
   }catch(error){
    status.textContent=error.message;

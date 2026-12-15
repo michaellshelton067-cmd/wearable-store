@@ -1,3 +1,4 @@
+import {manualReceipts} from './manual-receipts.mjs';
 import {paymentReport} from './payment-reports.mjs';
 import {notices} from './payment-notices.mjs';
 import {health,probe} from './payment-health.mjs';
@@ -6,8 +7,8 @@ import {randomUUID} from 'node:crypto';
 import {checkoutGateway} from './gateway-config.mjs';
 import {audit,ensure,paymentIdentity} from './payment-staff.mjs';
 
-const permissions={report:'reports',audit:'audit',notices:'notices',acknowledge:'notices',health:'health',probe:'health',payouts:'finance',exceptions:'finance',statement:'settle',payout:'settle',ledger:'export',cases:'disputes',refresh:'disputes',attach:'evidence',submit:'submit'};
-const sensitive=new Set(['attach','submit','payout','statement','ledger','retain']);
+const permissions={receipts:'receipts',receipt:'collect',approveReceipt:'confirm',rejectReceipt:'confirm',report:'reports',audit:'audit',notices:'notices',acknowledge:'notices',health:'health',probe:'health',payouts:'finance',exceptions:'finance',statement:'settle',payout:'settle',ledger:'export',cases:'disputes',refresh:'disputes',attach:'evidence',submit:'submit'};
+const sensitive=new Set(['attach','submit','payout','statement','ledger','retain','receipt','approveReceipt','rejectReceipt']);
 permissions.retain='retention';
 const id=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const cases=async pool=>(await pool.query(`SELECT d.id,d.provider,d.reference,d.payment_id,p.order_number,d.state,d.amount,d.currency,
@@ -29,6 +30,7 @@ export function paymentOperations(pool,transaction,env=process.env,connect=check
   await log('requested');
   try{
    let rows;
+   if(['receipts','receipt','approveReceipt','rejectReceipt'].includes(action))rows=await manualReceipts(pool,transaction,actor,input);
    if(action==='report')rows=await paymentReport(pool,input);
    if(action==='retain')rows=await transaction(pool,async c=>{
     const checks=await c.query("DELETE FROM wearable_draft.payment_checks WHERE checked_at<now()-interval '90 days'");

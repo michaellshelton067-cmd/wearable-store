@@ -105,3 +105,11 @@ ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS authorization_expires_at t
 ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS access_hash text;
 ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS access_until timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS sandbox_access_digest ON sandbox_payments(access_hash) WHERE access_hash IS NOT NULL;
+
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS captured_lines jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE sandbox_refund_requests ADD COLUMN IF NOT EXISTS line_id text;
+CREATE TABLE IF NOT EXISTS sandbox_credit_notes (
+ id uuid PRIMARY KEY, payment_id uuid NOT NULL REFERENCES sandbox_payments(id),
+ amount integer NOT NULL CHECK(amount>0), cumulative integer NOT NULL CHECK(cumulative>=amount),
+ created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(payment_id,cumulative)
+);

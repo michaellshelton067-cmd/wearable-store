@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 
 type Receipt={phase:string,recoverCapture?:boolean,previous:number,refunded:number,orderId:string,customerId:string,number:number,amount:number,currency:string,marker:string}
 type Collection={id:string,status:string,amount:number,currency_code:string,payment_sessions:{id:string,metadata?:{receipt?:string}}[],payments:{id:string,provider_id:string,payment_session_id:string,canceled_at?:string,refunds:{amount:number,idempotency_key:string}[],captures:{amount:number,created_by:string}[]}[]}
-type Order={id:string,display_id:number,customer_id:string,total:number,status:string,currency_code:string,
+type Order={items:{id:string,total:number}[],id:string,display_id:number,customer_id:string,total:number,status:string,currency_code:string,
  payment_collections:Collection[],fulfillments:{id:string}[]}
 
 export default async function ({container}:ExecArgs){
@@ -27,8 +27,9 @@ export default async function ({container}:ExecArgs){
 export function applyReceipt(container:ExecArgs['container']){
  const query=container.resolve(ContainerRegistrationKeys.QUERY)
  return async(receipt:Receipt)=>{
+  let lines:{id:string,amount:number}[]=[]
   const read=async()=>{
-   const {data}=await query.graph({entity:'order',fields:['id','display_id','customer_id','status','total','currency_code','fulfillments.id',
+   const {data}=await query.graph({entity:'order',fields:['id','display_id','customer_id','status','total','items.id','items.total','currency_code','fulfillments.id',
     'payment_collections.id','payment_collections.amount','payment_collections.status','payment_collections.currency_code',
     'payment_collections.payment_sessions.id','payment_collections.payment_sessions.metadata',
     'payment_collections.payments.id','payment_collections.payments.provider_id','payment_collections.payments.payment_session_id',
@@ -41,6 +42,8 @@ export function applyReceipt(container:ExecArgs['container']){
    const credited=receipt.phase==='refund'?order.payment_collections[0]?.payments[0]?.refunds.reduce(
     (sum,r)=>sum+Math.round(Number(r.amount)*100),0)??0:0
    assert.equal(Math.round(Number(order.total)*100)+credited,receipt.amount)
+   lines=order.items.map(item=>({id:item.id,amount:Math.round(Number(item.total)*100)}))
+    .filter(item=>typeof item.id==='string'&&Number.isSafeInteger(item.amount)&&item.amount>0)
    return order.payment_collections[0]
   }
   let collection=await read()
@@ -102,7 +105,7 @@ export function applyReceipt(container:ExecArgs['container']){
   const total=()=>payment.refunds.reduce((sum,r)=>sum+Math.round(Number(r.amount)*100),0)
   if(phase==='capture'){
    assert.ok(collection.status==='completed'&&total()===0)
-   return
+   return {lines}
   }
   assert.ok(phase==='refund'&&refunded>previous&&refunded<=amount)
   const key=marker+'_refund_'+refunded

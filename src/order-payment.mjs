@@ -81,8 +81,12 @@ export async function syncCapture(pool,gateway,id,apply){
   const observed=await gateway.inspect(row);
   if(observed.state!==row.state||(['capture','refund'].includes(phase)&&(!row.capture_id||observed.capture!==row.capture_id))||
     (observed.refunded!==undefined&&observed.refunded!==row.refunded_minor))throw Error('Capture mismatch');
-  await apply({phase,recoverCapture:refund&&!row.synced_at,previous:row.native_refunded,refunded:row.refunded_minor,orderId:row.medusa_order_id,number:Number(row.order_number),customerId:row.customer_id,
+  const native=await apply({phase,recoverCapture:refund&&!row.synced_at,previous:row.native_refunded,refunded:row.refunded_minor,orderId:row.medusa_order_id,number:Number(row.order_number),customerId:row.customer_id,
    currency:row.currency,amount:row.amount,marker:'sandbox_'+row.id});
+  if(phase==='capture'&&native?.lines?.length)
+   await c.query('UPDATE sandbox_payments SET captured_lines=$2 WHERE id=$1',[id,JSON.stringify(native.lines)]);
+  if(refund)await c.query('INSERT INTO sandbox_credit_notes(id,payment_id,amount,cumulative) VALUES($1,$2,$3,$4)',
+   [randomUUID(),id,row.refunded_minor-row.native_refunded,row.refunded_minor]);
   await c.query(`UPDATE sandbox_payments SET updated_at=now(),native_refunded=refunded_minor,
    synced_at=CASE WHEN $2 IN ('capture','refund') THEN coalesce(synced_at,now()) ELSE synced_at END,
    authorized_at=CASE WHEN $2='authorization' THEN now() ELSE authorized_at END,

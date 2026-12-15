@@ -83,13 +83,16 @@ test('dual control, remaining balance, idempotent partial refunds and uncertain 
   await assert.rejects(start());
   const gateway={inspect:async row=>({state:'paid',capture:row.capture_id,refunded:row.refunded_minor})};
   const phases=[];
-  const apply=async receipt=>{phases.push(receipt.phase)};
+  const apply=async receipt=>{phases.push(receipt.phase);return {lines:[{id:'line_test',amount:400}]};};
   await syncCapture(pool,gateway,linked,apply);
-  await start();
+  await assert.rejects(managed.change(linked,{...request,requestId:operation,lineId:'line_test',amount:401}));
+  await managed.change(linked,{...request,requestId:operation,lineId:'line_test'});
   await managed.change(linked,{...approve,requestId:operation});
   assert.equal((await managed.overview(linked)).remaining,0);
   await syncCapture(pool,gateway,linked,apply);
   assert.equal((await managed.overview(linked)).remaining,600);
+  assert.equal((await managed.overview(linked)).credits[0].amount,400);
+  await assert.rejects(managed.change(linked,{...request,requestId:randomUUID(),lineId:'line_test',amount:1}));
   assert.deepEqual(phases,['capture','refund']);
  }finally{await pool.end();}
 });

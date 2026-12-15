@@ -79,6 +79,36 @@ export default async function({container}:ExecArgs){
   assert.equal(await syncCapture(pool,lateGateway,latePayment.id,apply),'synchronized')
   assert.equal(await syncCapture(pool,lateGateway,latePayment.id,apply),'duplicate')
   console.log('Verified refund arriving before capture notification')
+  const credits=await pool.query('SELECT amount FROM sandbox_credit_notes WHERE payment_id=$1 ORDER BY cumulative',[one.id])
+  assert.deepEqual(credits.rows.map((r:{amount:number})=>r.amount),[234,1000])
+  const snapshot=await pool.query('SELECT captured_lines FROM sandbox_payments WHERE id=$1',[one.id])
+  assert.equal(snapshot.rows[0].captured_lines[0].amount,1234)
+  const {transaction,initializeDraftSchema}=root('./src/postgres-drafts.mjs')
+  await initializeDraftSchema(pool)
+  const {manualSettings,saveManual,chooseManual}=root('./src/manual-methods.mjs')
+  const {manualReceipts,syncManualReceipt}=root('./src/manual-receipts.mjs')
+  const {result:manual}=await createOrderWorkflow(container).run({input:{
+   region_id:region.id,sales_channel_id:channel.id,customer_id:customer.id,currency_code:'usd',status:'pending',
+   items:[{title:'Receipt fixture',quantity:1,unit_price:12.34}]
+  }})
+  const initial=await manualSettings(pool)
+  const settings=await transaction(pool,(c:unknown)=>saveManual(c,{revision:initial.revision,
+   methods:initial.methods.map((m:{id:string})=>m.id==='bank'?{...m,enabled:true,instructions:'Synthetic only'}:m)}))
+  try{
+   await chooseManual(pool,customer.id,{...fixture,id:manual.id,number:manual.display_id},'bank',settings.revision)
+   const data={action:'receipt',order:manual.display_id,amount:1234,reference:'test_'+randomUUID()}
+   const [{id}]=await manualReceipts(pool,transaction,'maker',data)
+   const record=()=>syncManualReceipt(pool,transaction,id,apply)
+   await assert.rejects(record())
+   const review={...data,action:'approveReceipt',confirm:true,id}
+   await assert.rejects(manualReceipts(pool,transaction,'maker',review))
+   await assert.rejects(manualReceipts(pool,transaction,'reviewer',{...review,amount:1200}))
+   await manualReceipts(pool,transaction,'reviewer',review)
+   assert.deepEqual((await Promise.all([record(),record()])).sort(),['duplicate','recorded'])
+   console.log('Verified independent manual receipt approval and one native capture')
+  }finally{
+   await transaction(pool,(c:unknown)=>saveManual(c,{revision:settings.revision,methods:initial.methods}))
+  }
   console.log('Verified authorization, partial and full refunds, void and replay')
   console.log('Verified single native Medusa capture and no fulfillment after synthetic provider evidence, lost acknowledgement and replay')
  }finally{await pool.end()}

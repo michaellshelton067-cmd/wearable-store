@@ -126,5 +126,17 @@ export function setupOperations({node,$,token}){
   display(rows);
   output.prepend(node('p','UTC start date. Amounts in minor units. Captured % counts captures including refunds divided by started attempts. Declines can later recover. See payouts for recorded fees and net.'));
  }));
- panel.append(controls,actions,finance,reports,notice,output);
+ const manual=node('div',undefined,'controls');
+ button(manual,'Manual receipts',()=>run({action:'receipts'}));
+ const order=field(manual,'Order number','number'),amount=field(manual,'USD cents','number');
+ const evidence=field(manual,'Synthetic test_ reference','password'),receipt=field(manual,'Receipt ID for review');
+ const processReceipt=action=>{
+  const reference=evidence.value.trim();evidence.value='';
+  const confirmReceipt=action==='approveReceipt'&&confirm('Independently verified this receipt, amount and order?');
+  if(action==='approveReceipt'&&!confirmReceipt)return;
+  run({action,reference,amount:Number(amount.value),order:Number(order.value),id:receipt.value.trim(),confirm:confirmReceipt});
+ };
+ for(const [action,label] of [['receipt','Record receipt'],['approveReceipt','Confirm receipt'],['rejectReceipt','Reject receipt']])
+  button(manual,label,()=>processReceipt(action));
+ panel.append(controls,actions,finance,reports,manual,notice,output);
 }

@@ -32,16 +32,17 @@ export function refundAdmin(pool,transaction,env=process.env,fetchImpl=fetch){
  const staff=roster(env);
  async function overview(id){
   if(!staff.length)return null;
-  const result=await pool.query(`SELECT p.state,p.synced_at,p.native_refunded,p.medusa_order_id,p.amount,p.refunded_minor,p.refund_hold,p.capture_id IS NOT NULL AS captured,
+  const result=await pool.query(`SELECT p.captured_lines,p.state,p.synced_at,
+   coalesce((SELECT json_agg(n) FROM (SELECT id,amount,created_at FROM sandbox_credit_notes WHERE payment_id=p.id ORDER BY cumulative) n),'[]') AS credits,p.native_refunded,p.medusa_order_id,p.amount,p.refunded_minor,p.refund_hold,p.capture_id IS NOT NULL AS captured,
    coalesce((SELECT json_agg(r ORDER BY r.created_at DESC) FROM
-    (SELECT id,amount,reason,status,requester,reviewer,created_at FROM sandbox_refund_requests WHERE payment_id=p.id) r),'[]') AS requests
+    (SELECT id,line_id,amount,reason,status,requester,reviewer,created_at FROM sandbox_refund_requests WHERE payment_id=p.id) r),'[]') AS requests
    FROM sandbox_payments p WHERE p.id=$1`,[id]);
   const row=result.rows[0];
   if(!row)return null;
   const remaining=(!row.medusa_order_id||(row.synced_at&&row.native_refunded===row.refunded_minor))&&row.state==='paid'&&row.captured&&!row.refund_hold?row.amount-row.refunded_minor:0;
-  return {remaining,requests:row.requests,hold:row.refund_hold,reasons};
+  return {remaining,lines:row.captured_lines,credits:row.credits,requests:row.requests,hold:row.refund_hold,reasons};
  }
- async function change(id,{action,requestId,amount,reason,token},staffId){
+ async function change(id,{action,requestId,amount,reason,token,lineId=null},staffId){
   requireValid(['request','approve','reject','retry'].includes(action));
   requireValid(typeof requestId==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestId));
   const actor=authenticate(staff,token,action==='request'?'request':'review');
@@ -53,12 +54,18 @@ export function refundAdmin(pool,transaction,env=process.env,fetchImpl=fetch){
    if(action==='request'){
     requireValid(Number.isSafeInteger(amount)&&amount>0&&amount<=actor.limit&&reasons.includes(reason));
     if(prior){
-     requireValid(prior.requester===actor.id&&prior.amount===amount&&prior.reason===reason);
+     requireValid(prior.requester===actor.id&&prior.amount===amount&&prior.reason===reason&&prior.line_id===lineId);
      return false;
     }
     requireValid((!p.medusa_order_id||(p.synced_at&&p.native_refunded===p.refunded_minor))&&p.state==='paid'&&p.capture_id&&p.remote_id&&!p.refund_hold&&amount<=p.amount-p.refunded_minor);
-    const request=(await c.query(`INSERT INTO sandbox_refund_requests(id,payment_id,amount,reason,requester,status)
-     VALUES($1,$2,$3,$4,$5,'requested') RETURNING *`,[requestId,id,amount,reason,actor.id])).rows[0];
+    if(lineId!==null){
+     const line=p.captured_lines.find(item=>item.id===lineId);
+     requireValid(p.medusa_order_id&&line&&Number.isSafeInteger(line.amount));
+     const used=await c.query("SELECT coalesce(sum(amount),0) AS total FROM sandbox_refund_requests WHERE payment_id=$1 AND line_id=$2 AND status<>'rejected'",[id,lineId]);
+     requireValid(Number(used.rows[0].total)+amount<=line.amount);
+    }
+    const request=(await c.query(`INSERT INTO sandbox_refund_requests(id,payment_id,amount,reason,requester,status,line_id)
+     VALUES($1,$2,$3,$4,$5,'requested',$6) RETURNING *`,[requestId,id,amount,reason,actor.id,lineId])).rows[0];
     await c.query('UPDATE sandbox_payments SET refund_hold=$2,updated_at=now() WHERE id=$1',[id,requestId]);
     await audit(c,request,actor,'requested');
     return false;

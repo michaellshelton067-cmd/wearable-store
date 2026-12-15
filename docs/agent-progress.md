@@ -145,3 +145,9 @@ PAY-12 pushed as 132ecf1. Extended staff attribution and permission checks acros
 ## 2026-12-15 | PAY-14 payment reporting
 
 PAY-13 pushed as bb6cd77. Seven operations integrations passed. Duplicate events counted once and partial refunds, resumed attempts, empty currencies and invalid windows were tested.
+
+## 2026-12-15 | PAY-15 local acceptance and earlier phase corrections
+
+PAY-14 pushed as ded828e. Final local runs passed 114 root, 25 storefront, 20 payment tests, three PostgreSQL tests, local copy, production storefront build, HTTP smoke and two-width accessibility. Edge covered restricted actions, staff credential clearing, reports, health, disputes, reconciliation, notices, existing gateway, refund, customer and simulated checkout screens. The connected Medusa and Payload stack passed with checkout off, including restore and outage recovery. Preserved prior disposable catalogs and CI databases with _preops suffix.
+
+After the connected run the native manual receipt fixture initially failed on a missing table. The fixture now initializes the current draft schema. Medusa build and native runtime passed with line snapshots, credit amounts, independent receipt approval and single capture across concurrent retries. No live funds or external accounts used. All four dependency gates passed with five remaining moderate Payload findings. These are local results across the batches, not four hosted workflows on one commit.

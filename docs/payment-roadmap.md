@@ -5,9 +5,9 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | Phase | Existing evidence | Remaining work |
 |---|---|---|
 | PAY-01 | Admin AES-GCM vault, Stripe account and PayPal app checks, masked rotation, role history | Managed sandbox path implemented locally below. External verification pending. No live credential storage or activation |
-| PAY-02 | Stripe hosted Payment Element, Express Checkout and automatic methods, PayPal redirect | Display order, title, description and express control added. Manual instructions and built-in icons available on existing eligible orders. Need external sandbox eligibility evidence for installments and Pay Later, plus verified manual collection |
-| PAY-03 | Search, 25-row pages, gateway and status filters, full event details, redacted operations, editor recheck and gated page CSV | Native order references, authorization, capture, void and broader request diagnostics |
-| PAY-04 | Full and custom partial sandbox refunds, approval holds, staff limits and reason codes | Line allocations, alternate destinations, credit notes, stock workflow and provider evidence |
+| PAY-02 | Stripe hosted Payment Element, Express Checkout and automatic methods, PayPal redirect | Display order, title, description and express control added. Manual instructions and built-in icons available on existing eligible orders. Independent manual receipt approval added. External eligibility and actual collection evidence pending |
+| PAY-03 | Search, 25-row pages, gateway and status filters, full event details, redacted operations, editor recheck and gated page CSV | Capture and void remain guarded local operator commands. External lifecycle evidence pending |
+| PAY-04 | Full and custom partial sandbox refunds, approval holds, staff limits and reason codes | Captured line limits and sandbox credit records added. Store credit, alternate returns, physical restocking and provider evidence pending |
 | PAY-05 | Owned USD orders, Stripe card holds, capture and void commands, native Medusa authorization, capture, cancellation, refunds, restart and replay checks | External sandbox lifecycle verification and private callback acceptance. PayPal checkout retains immediate capture |
 | PAY-06 | Stripe raw signature and freshness, PayPal verification API, delivery uniqueness and state lookup | Private endpoint registration and real signed sandbox delivery. Local retry and replay evidence below |
 | PAY-07 | Owned unpaid order reminders, verified retry classification, hold deadlines, expiring links and revocation | Provider sandbox failure and expiration evidence |
@@ -18,7 +18,7 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | PAY-12 | Fixed private notices and per-staff acknowledgement | In-app only. No campaigns, SMS or template editor |
 | PAY-13 | Named staff grants, step-up credentials, trusted socket IP checks, immutable audit and retention | Private provisioning and independent factor acceptance |
 | PAY-14 | Rolling attempt cohorts, gateway and state filters, currency-separated totals and payout fees | External settlement evidence |
-| PAY-15 | Local browser fixtures, PostgreSQL concurrency, native commerce and recovery tests | Real provider sandbox lifecycles, integrated order evidence, full failure matrix and hosted clearance |
+| PAY-15 | Local browser fixtures, PostgreSQL concurrency, native commerce and recovery tests | Private provider lifecycles and hosted clearance remain external gates |
 
 ## Acceptance gates
 
@@ -114,7 +114,7 @@ In Payment operations, use the dispute ID to refresh a case against a recorded s
 
 ## PAY-10 settlements
 
-Use Read payout for a paid automatic Stripe test payout. Only complete paginated responses up to ten pages are imported. For PayPal, supply a sanitized JSON object with provider paypal, reference, currency (lowercase), paidOn (YYYY-MM-DD), amount and entries. Each entry has a distinct entry ID, source capture or refund ID and integer gross, fee and net in minor units. Deduct fees from signed gross. Refunds are negative. Send no personal data. The admin request limit is 16 KiB. Staff statements are not provider verification. Import never moves funds or adds checkout fees. Reconciliation compares each line with capture or completed refund references, order, currency and total; investigate exceptions at source. Export requires export permission, proof and PAYMENT_EXPORT_ENABLED.
+Use Read payout for a paid automatic Stripe test payout. Only complete paginated responses up to ten pages are imported. For PayPal, supply a sanitized JSON object with provider paypal, reference, currency (lowercase), paidOn (YYYY-MM-DD), amount and entries. Each entry has a distinct entry ID, source capture or refund ID and integer gross, fee and net in minor units. Deduct fees from signed gross. Refunds are negative. Send no personal data. The admin request limit is 16 KiB. Staff statements are not provider verification. Import never moves funds or adds checkout fees. Reconciliation compares each line with capture or completed refund references, order, currency and total. Investigate exceptions at source. Export requires export permission, proof and PAYMENT_EXPORT_ENABLED.
 
 ## PAY-11 essential health
 
@@ -133,3 +133,13 @@ Read grants are disputes, finance, health, notices, audit and reports. Sensitive
 ## PAY-14 payment reporting
 
 Payment report groups first recorded pending events by UTC date, provider and currency over 1, 7, 30 or 90 rolling days. Current state is a filter. Captured percent includes subsequently refunded captures over started attempts. Declines and disputes are counts of affected attempts. Recovery means a resumed attempt with a capture. Outstanding is pending and authorized value, not a settlement forecast. Legacy rows without start evidence are omitted. Payout fees and net use statement dates and stay separate from attempt totals.
+
+## PAY-15 local acceptance and earlier phase corrections
+
+Run the admin schema initialization and apply the current db/provider-payments.sql to the same disposable catalog before using the payment screens. Run npm run test:payments with GATEWAY_TEST_URL targeting wearable_gateway_ci and PAYMENT_TEST_URL targeting wearable_payments_ci on loopback. After those tests, run storefront/scripts/payment-operations-browser.mjs on the gateway fixture. Use the local connected stack and Medusa exec test-payment-sync-ci.ts for native acceptance.
+
+Manual receipts require receipts for listing, collect for entry and confirm for independent review. Use a unique synthetic test_ reference and the exact USD cents. Keep the reference outside the system. Its digest prevents reuse. Check the receipt ID and order before confirming. To post a verified receipt set SANDBOX_MANUAL_RECEIPT=true and SANDBOX_PAYMENT_ID to the receipt UUID for one guarded local synchronization with a capture operator. Do not set an authorization action. The native order must match the customer, amount and currency. A preference alone is unpaid.
+
+New synchronized captures retain Medusa line IDs and totals. A refund request may allocate a custom amount to one captured line within both the line balance and total balance. Credit records appear after native refund verification. These records are sandbox evidence only. No automatic inventory adjustments, alternate tender reimbursement or spendable store credit. A physical return needs the separate native return and inventory workflow. No verified store credit redemption service is installed. Do not model store credit as a provider refund.
+
+External gates remain merchant identity and eligibility, connected settlement, disputes, private webhook delivery and recovery. Test fixtures cannot establish those outcomes. Hosted acceptance stays disabled.

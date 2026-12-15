@@ -41,3 +41,12 @@ CREATE TABLE IF NOT EXISTS wearable_draft.payment_acknowledgements (
  actor text NOT NULL, notice text NOT NULL, acknowledged_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(actor,notice)
 );
+
+CREATE TABLE IF NOT EXISTS wearable_draft.manual_receipts (
+ id uuid PRIMARY KEY, order_id text NOT NULL REFERENCES wearable_draft.manual_choices(order_id),
+ amount integer NOT NULL CHECK(amount BETWEEN 50 AND 99999999), proof_hash text NOT NULL UNIQUE,
+ maker text NOT NULL, reviewer text CHECK(reviewer<>maker),
+ status text NOT NULL CHECK(status IN ('requested','rejected','verified','recorded')),
+ created_at timestamptz NOT NULL DEFAULT now(), recorded_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_manual_receipt ON wearable_draft.manual_receipts(order_id) WHERE status<>'rejected';

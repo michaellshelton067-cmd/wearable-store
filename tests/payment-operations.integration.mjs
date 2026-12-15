@@ -176,3 +176,20 @@ test('report counts an attempt once across duplicate events and later refunds',a
   assert.equal(count(after,key)-count(before,key),value);
  assert.deepEqual((await run('report',{currency:'eur'})).rows,[]);
 });
+
+test('PayPal dispute lookup rejects unrelated references, multi-capture ambiguity and unsupported currency',async()=>{
+ const item={dispute_id:'PP-FIXTURE',status:'WAITING_FOR_SELLER_RESPONSE',dispute_amount:{value:'12.34',currency_code:'USD'},
+  disputed_transactions:[{seller_transaction_id:'C1'}],seller_response_due_date:'2030-01-02T00:00:00Z'};
+ const adapter=sandboxGateway({PAYPAL_SANDBOX_CLIENT_ID:'fixture',PAYPAL_SANDBOX_SECRET:'fixture'},async url=>{
+  assert.ok(url.startsWith('https://api-m.sandbox.paypal.com/'));
+  return Response.json(url.endsWith('/token')?{access_token:'fixture'}:item);
+ });
+ const lookup=()=>adapter.readDispute('paypal','PP-FIXTURE');
+ assert.equal((await lookup()).amount,1234);
+ await assert.rejects(adapter.readDispute('paypal','PP-DIFFERENT'));
+ item.disputed_transactions.push({seller_transaction_id:'C2'});
+ await assert.rejects(lookup());
+ item.disputed_transactions.pop();
+ item.dispute_amount.currency_code='EUR';
+ await assert.rejects(lookup());
+});
