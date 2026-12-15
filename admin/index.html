@@ -56,7 +56,7 @@
 <form class="controls" id="transaction-search">
  <label>Payment ID<input name="query" type="search" maxlength="128" autocomplete="off"></label>
  <label>Gateway<select name="provider"><option value="">All gateways</option><option value="stripe">Stripe</option><option value="paypal">PayPal</option></select></label>
- <label>Payment state<select name="state"><option value="">Any state</option><option>pending</option><option>authorized</option><option>canceled</option><option>paid</option><option>refunding</option><option>refunded</option></select></label>
+ <label>Payment state<select name="state"><option value="">Any state</option><option>quoted</option><option>pending</option><option>authorized</option><option>canceled</option><option>paid</option><option>refunding</option><option>refunded</option></select></label>
  <button id="transactions-refresh">Search transactions</button>
 </form>
 <p>Editors can also search by exact gateway reference. The list shows the last recorded payment state.</p>

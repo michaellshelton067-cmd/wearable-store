@@ -69,6 +69,15 @@ export async function verifyCustomerAccounts({medusaEnv,customerDatabase,manualR
    const open=cookie=>fetch(origin+'/api/checkout/order?order='+number+'&amount=1',{method:'POST',headers:{cookie,origin}});
    if(orderKey){
     assert.match(ownerPage,/Open sandbox checkout/);
+    assert.match(ownerPage,/Create private payment link/);
+    const access=(cookie,action,token)=>fetch(origin+'/api/checkout/recovery?order='+number+'&action='+action,
+     {method:'POST',headers:{cookie,origin,...(token?{'X-Payment-Access':token}:{})}});
+    assert.equal((await access(other,'create')).status,403);
+    const fresh=await access(owner,'create');
+    assert.equal(fresh.status,200);
+    const original=await fresh.json();
+    assert.ok(/^[a-f0-9]{64}$/.test(original.token));
+    assert.ok(!(await orders(owner)).includes(original.token));
     assert.equal((await open(other)).status,403);
     const one=await open(owner);
     assert.equal(one.status,200);
@@ -76,16 +85,20 @@ export async function verifyCustomerAccounts({medusaEnv,customerDatabase,manualR
     assert.equal(offer.amount,1000);
     assert.deepEqual(offer.methods,['stripe']);
     assert.ok(!JSON.stringify(offer).includes('sk_test_'));
-    const access=(cookie,action,token)=>fetch(origin+'/api/checkout/recovery?order='+number+'&action='+action,
-     {method:'POST',headers:{cookie,origin,...(token?{'X-Payment-Access':token}:{})}});
     const issued=await access(owner,'issue');
     assert.equal(issued.status,200);
     assert.match(issued.headers.get('cache-control')||'',/no-store/);
     const {token}=await issued.json();
+    assert.equal((await access(owner,'redeem',original.token)).status,403);
     assert.equal((await access(other,'redeem',token)).status,403);
-    const resumed=await access(owner,'redeem',token);
-    assert.equal(resumed.status,200);
-    assert.equal((await resumed.json()).id,offer.id);
+    if(process.env.VERIFY_LINK_BROWSER==='true'){
+     const {verifyLink}=await import('../storefront/scripts/verify-payment-link.mjs');
+     await verifyLink({origin,owner,number,token,id:offer.id});
+    }else{
+     const resumed=await access(owner,'redeem',token);
+     assert.equal(resumed.status,200);
+     assert.equal((await resumed.json()).id,offer.id);
+    }
     assert.equal((await access(owner,'redeem',token)).status,403);
     console.log('Verified single-use owned checkout recovery and cross-customer denial');
     console.log('Owned order checkout quoted the server total and denied a different customer');

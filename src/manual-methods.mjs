@@ -65,7 +65,10 @@ export async function chooseManual(pool,customerId,order,method,revision){
   if((await c.query("SELECT to_regclass('public.sandbox_payments') AS ledger")).rows[0].ledger){
    const existing=(await c.query('SELECT id,provider FROM sandbox_payments WHERE medusa_order_id=$1 FOR UPDATE',[order.id])).rows[0];
    if(existing?.provider)throw Error('Online payment in progress');
-   if(existing)await c.query('UPDATE sandbox_payments SET expires_at=now() WHERE id=$1',[existing.id]);
+   if(existing){
+    await c.query("INSERT INTO sandbox_payment_events(payment_id,kind) SELECT id,'access.revoked' FROM sandbox_payments WHERE id=$1 AND access_hash IS NOT NULL",[existing.id]);
+    await c.query('UPDATE sandbox_payments SET expires_at=now(),access_hash=null,access_until=null WHERE id=$1',[existing.id]);
+   }
   }
   const current=await manualSettings(c);
   const choice=current.methods.find(m=>m.id===method&&m.enabled);

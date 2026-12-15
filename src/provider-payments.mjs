@@ -41,6 +41,10 @@ export async function beginPayment(pool,gateway,{id,customerId,provider,origin})
   await gateway.assertCurrent?.(c);
   check(row.customer_id===customerId&&row.expires_at>Date.now()&&(!row.provider||row.provider===provider));
   if(!row.provider){
+   if(row.access_hash){
+    await c.query('UPDATE sandbox_payments SET access_hash=null,access_until=null WHERE id=$1',[id]);
+    await c.query("INSERT INTO sandbox_payment_events(payment_id,kind) VALUES($1,'access.superseded')",[id]);
+   }
    await c.query('UPDATE sandbox_payments SET provider=$2,manual_capture=$3 WHERE id=$1',[id,provider,!!(row.medusa_order_id&&provider==='stripe'&&gateway.manualCapture)]);
    await record(c,row,'pending');
   }

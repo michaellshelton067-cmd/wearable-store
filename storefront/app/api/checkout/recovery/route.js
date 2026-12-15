@@ -1,4 +1,4 @@
-import {orderMode} from '../../../../../src/order-payment.mjs';
+import {orderMode,bindOrder} from '../../../../../src/order-payment.mjs';
 import {paymentAccess} from '../../../../../src/payment-access.mjs';
 import {checkoutGateway} from '../../../../../src/gateway-config.mjs';
 
@@ -14,6 +14,7 @@ export async function POST(request){
   const token=action==='redeem'?request.headers.get('x-payment-access'):undefined;
   const pool=sandboxPool();
   const {gateway}=action==='cancel'?{}:await checkoutGateway(pool);
+  if(action==='create')await bindOrder(pool,customerId,order,gateway);
   return Response.json(await paymentAccess(pool,gateway,customerId,order,action,token),{headers});
  }catch{return Response.json({error:'Payment access unavailable'},{status:403,headers});}
 }

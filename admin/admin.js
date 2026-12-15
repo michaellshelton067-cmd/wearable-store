@@ -232,7 +232,7 @@ async function showTransaction(verify=false){
  try{
   const item=await api(txAPI+id+(verify?'/verify':''),verify?{method:'POST',body:'{}'}:{});
   if(request!==detailSequence)return;
-  txDetail.replaceChildren(node('h3','Payment '+id),node('p',item.provider+' / USD '+(item.amount/100).toFixed(2)+' / '+item.state));
+  txDetail.replaceChildren(node('h3','Payment '+id),node('p',(item.provider||'Awaiting gateway selection')+' / USD '+(item.amount/100).toFixed(2)+' / '+item.state));
   const syncStatus=item.voided_at?'Cancellation synchronized':
    item.refunded_minor>item.native_refunded?'Refund awaiting Medusa verification':
    item.native_refunded?'Refund synchronized / '+item.native_refunded+' USD cents':
@@ -253,7 +253,7 @@ async function showTransaction(verify=false){
    renderRefunds(panel,id);
   }
   if(item.canVerify)txDetail.append(actionButton('Verify provider status',()=>showTransaction(true)));
-  txDetail.append(node('h4','Sandbox webhooks'),node('p','Private storefront path /api/checkout/webhook?provider='+item.provider));
+  if(item.provider)txDetail.append(node('h4','Sandbox webhooks'),node('p','Private storefront path /api/checkout/webhook?provider='+item.provider));
   for(const d of item.deliveries||[]){
    const line=node('div','Delivery '+d.id+' / '+d.status+' / attempts '+d.attempts,'event');
    if(d.status==='retry'||d.status==='processing')line.append(node('span',' / retry after '+new Date(d.retry_at).toLocaleString()));

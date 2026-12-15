@@ -3,7 +3,7 @@ import {checkoutGateway} from './gateway-config.mjs';
 import {reconcile,processDelivery} from './provider-payments.mjs';
 
 export function filters({query='',provider='',state='',page=1}){
- if(!['','stripe','paypal'].includes(provider)||!['','pending','authorized','canceled','paid','refunding','refunded'].includes(state)||
+ if(!['','stripe','paypal'].includes(provider)||!['','quoted','pending','authorized','canceled','paid','refunding','refunded'].includes(state)||
   !Number.isInteger(page)||page<1||page>100000||typeof query!=='string'||!/^[a-zA-Z0-9_-]{0,128}$/.test(query))
   throw Error('Invalid transaction filters');
  return [query.toLowerCase(),provider,state,(page-1)*25];
@@ -26,8 +26,10 @@ export function transactionAdmin(pool,env=process.env,fetchImpl=fetch){
   const exists=(await pool.query("SELECT to_regclass('public.sandbox_payments') AS ledger")).rows[0].ledger;
   if(!exists)return null;
   const result=await pool.query(`WITH matches AS (
-   SELECT id,provider,state,amount,updated_at FROM public.sandbox_payments
-   WHERE provider IS NOT NULL AND ($1='' OR strpos(id::text,$1)>0 OR ($5 AND
+   SELECT id,coalesce(provider,'unselected') AS provider,state,amount,updated_at FROM public.sandbox_payments
+   WHERE (provider IS NOT NULL OR (medusa_order_id IS NOT NULL AND EXISTS (
+    SELECT FROM public.sandbox_payment_events e WHERE e.payment_id=sandbox_payments.id AND e.kind LIKE 'access.%'
+   ))) AND ($1='' OR strpos(id::text,$1)>0 OR ($5 AND
     (lower(remote_id)=$1 OR lower(capture_id)=$1 OR lower(refund_id)=$1)))
    AND ($2='' OR provider=$2) AND ($3='' OR state=$3)
   ) SELECT count(*)::int AS count,coalesce((SELECT json_agg(page) FROM
@@ -48,7 +50,9 @@ export function transactionAdmin(pool,env=process.env,fetchImpl=fetch){
     (SELECT id AS seq,kind,created_at FROM public.sandbox_payment_events WHERE payment_id=p.id) e),'[]') AS history,
    coalesce((SELECT json_agg(event) FROM
     (SELECT action,outcome,actor,created_at FROM wearable_draft.payment_operations_log WHERE payment_id=p.id ORDER BY id DESC LIMIT 50) event),'[]') AS operations
-   FROM public.sandbox_payments p WHERE p.id=$1 AND p.provider IS NOT NULL`,[id,editor]);
+   FROM public.sandbox_payments p WHERE p.id=$1 AND (p.provider IS NOT NULL OR
+    (p.medusa_order_id IS NOT NULL AND EXISTS (SELECT FROM public.sandbox_payment_events e
+     WHERE e.payment_id=p.id AND e.kind LIKE 'access.%')))`,[id,editor]);
   const row=result.rows[0];
   return row?{...row,canVerify:!!(enabled&&editor&&row.reference)}:null;
  }

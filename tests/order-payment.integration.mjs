@@ -198,3 +198,45 @@ test('owned retries rotate, expire, revoke, serialize redemption and retain the 
   await assert.rejects(access('issue'));
  }finally{await pool.end();}
 });
+
+test('an owned order link resumes one attempt, appears in the admin and loses access on manual selection',async()=>{
+ const {paymentAccess}=await import('../src/payment-access.mjs');
+ const {transactionAdmin}=await import('../src/transaction-admin.mjs');
+ const url=new URL(process.env.GATEWAY_TEST_URL);
+ assert.equal(url.hostname,'127.0.0.1');assert.equal(url.pathname,'/wearable_gateway_ci');
+ const pool=new pg.Pool({connectionString:url.href});
+ const order={id:'order_'+randomUUID(),number:94,total:12.34,currency:'usd',status:'pending',payment:'not_paid',fulfillment:'not_fulfilled'};
+ const gateway={methods:['stripe'],start:async()=>({remote:'pi_'+randomUUID()}),inspect:async row=>({state:'paid',capture:'ch_'+row.id})};
+ const access=(action,token)=>paymentAccess(pool,gateway,'owner',order,action,token);
+ try{
+  const first=await bindOrder(pool,'owner',order,gateway);
+  const link=await access('create');
+  const tx=transactionAdmin(pool);
+  const visible=await tx.list({state:'quoted',query:first.id},false);
+  assert.equal(visible.count,1);
+  assert.ok(!JSON.stringify(await tx.detail(first.id,false)).includes(link.token));
+  await assert.rejects(access('redeem','a'.repeat(64)));
+  const resumed=await access('redeem',link.token);
+  assert.equal(resumed.id,first.id);
+  await beginPayment(pool,gateway,{id:first.id,customerId:'owner',provider:'stripe'});
+  await assert.rejects(access('create'));
+  await reconcile(pool,gateway,first.id);
+  let writes=0;
+  await Promise.all([1,2].map(()=>syncCapture(pool,gateway,first.id,async()=>{writes++;})));
+  assert.equal(writes,1);
+  await assert.rejects(access('redeem',link.token));
+  const detail=await tx.detail(first.id,false);
+  for(const kind of ['access.payment_link_issued','access.rejected','access.redeemed','medusa.capture_recorded'])
+   assert.equal(detail.history.filter(entry=>entry.kind===kind).length,1);
+  order.id='order_'+randomUUID();
+  const second=await bindOrder(pool,'owner',order,gateway);
+  const pending=await access('create');
+  const initial=await manualSettings(pool);
+  const settings=await transaction(pool,c=>saveManual(c,{revision:initial.revision,methods:initial.methods.map(m=>({...m,enabled:true,instructions:'Synthetic'}))}));
+  try{
+   await chooseManual(pool,'owner',order,'bank',settings.revision);
+   await assert.rejects(access('redeem',pending.token));
+   assert.equal((await tx.detail(second.id,true)).access_until,null);
+  }finally{await transaction(pool,c=>saveManual(c,{revision:settings.revision,methods:initial.methods}));}
+ }finally{await pool.end();}
+});

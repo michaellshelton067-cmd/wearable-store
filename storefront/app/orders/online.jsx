@@ -20,7 +20,7 @@ export default function OnlinePayment({number,recovery}){
    });
    if(!response.ok)throw Error();
    const data=await response.json();
-   setActive(action==='issue');
+   setActive(!!data.token);
    setKey('');
    setLink(data.token?location.origin+'/orders#resume='+number+'.'+data.token:'');
    if(action==='redeem')setPayment(data);
@@ -42,6 +42,7 @@ export default function OnlinePayment({number,recovery}){
   <button type="button" className="button" disabled={busy} onClick={open}>Open sandbox checkout</button>
   {key&&<button type="button" disabled={busy} onClick={()=>access('redeem')}>Resume this payment</button>}
   {recovery&&!key&&<button type="button" disabled={busy} onClick={()=>access('issue')}>Create private retry link</button>}
+  {!recovery&&!key&&<button type="button" disabled={busy} onClick={()=>access('create')}>Create private payment link</button>}
   {active&&<button type="button" disabled={busy} onClick={()=>access('cancel')}>Revoke link</button>}
   {link&&<label>Private link for this account only. Expires in 10 minutes.
    <input readOnly value={link} onFocus={event=>event.target.select()}/></label>}

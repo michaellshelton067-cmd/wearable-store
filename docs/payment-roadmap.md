@@ -11,7 +11,7 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | PAY-05 | Owned USD orders, Stripe card holds, capture and void commands, native Medusa authorization, capture, cancellation, refunds, restart and replay checks | External sandbox lifecycle verification and private callback acceptance. PayPal checkout retains immediate capture |
 | PAY-06 | Stripe raw signature and freshness, PayPal verification API, delivery uniqueness and state lookup | Private endpoint registration and real signed sandbox delivery. Local retry and replay evidence below |
 | PAY-07 | Owned unpaid order reminders, verified retry classification, hold deadlines, expiring links and revocation | Provider sandbox failure and expiration evidence |
-| PAY-08 | No payment link service | Bound draft and order links, single-use settlement and status |
+| PAY-08 | Single-use private links for existing owned Medusa orders, transaction timeline and replay-safe settlement | External sandbox settlement remains unverified. Draft issuance is outside this existing-order flow |
 | PAY-09 | No dispute records | Deadlines, evidence, exposure, alerts, submission and outcomes |
 | PAY-10 | Local ledger comparison and single attempt lookup | Provider payout import, fee and net reconciliation, exception queue and exports |
 | PAY-11 | Connection checks and private service health | Measured payment diagnostics, latency, expiry, sync and settlement alerts |
@@ -99,3 +99,11 @@ Apply db/provider-payments.sql again when upgrading from b794e82. The migration 
 Recovery uses the authenticated orders page in managed order mode. Incomplete or expired unpaid checkouts show an in-account reminder. No external reminders are sent. An expired checkout may still settle. Verify status before treating it as abandoned. The admin timeline shows normalized decline, processing and approval states. Where available it also shows the provider's card capture deadline. A missing deadline requires a provider check.
 
 Create a short-lived link for an existing attempt or revoke it from the order. The same account must sign in and explicitly resume. The ten-minute link rotates on reissue. Only its digest is stored. Redemption gives the same attempt another five minutes. A selected provider must still be enabled and report a retryable state. Processing, authorized, captured, canceled, mismatched, manual or foreign orders cannot start a new payment through recovery. Revocation cancels link access only. Use the PAY-05 void procedure to release an authorized Stripe hold.
+
+## PAY-08 private order links
+
+On an eligible owned unpaid order, choose Create private payment link before selecting a gateway. The customer must be signed in to that account when opening the link. The URL fragment carries the random token and the displayed order number. The storefront removes the fragment and waits for explicit confirmation. Only the redemption request sends the token in a header. Keep request header logging disabled or redact X-Payment-Access. Never paste private links into tickets or logs.
+
+The API reloads the native order on issuance and redemption, checks the customer, order ID, display number, USD amount and eligibility, and binds to the existing payment row. One redemption wins the row lock. Reissuing, revoking, choosing a manual method or starting a different checkout path on that quote invalidates the original link. The same payment still needs verified provider settlement and PAY-05 synchronization. No anonymous access, automatic sending or new order creation.
+
+Filter transactions by quoted for links issued before gateway selection. The detail page exposes the deadline and sanitized issuance, rejection, redemption and revocation history. The token and digest are excluded from the transaction response. For connected acceptance run scripts/verify-manual-orders.mjs with VERIFY_LINK_BROWSER=true in the disposable stack with its test browser installed.
