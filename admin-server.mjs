@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {reconcileInventory} from './src/provider-status.mjs';
 import { adminRuntime,isAuthorized,isAllowedRequest } from './src/admin-runtime.mjs';
 import { readFile,mkdir } from 'node:fs/promises';
 import { openDraftDb } from './src/draft-db.mjs';
@@ -50,11 +51,16 @@ const asset=Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['inde
  if(req.method==='GET'&&path==='/api/admin/seo/structured-data')return json(res,200,{mode:'preview-only',publish_enabled:false,data:structuredDataPreview()});
  if(req.method==='GET'&&path==='/api/admin/orders')return json(res,200,await orderMonitor());
  if(req.method==='GET'&&path==='/api/admin/catalog')return json(res,200,await db.overview());
+ if(req.method==='GET'&&path==='/api/admin/inventory'){
+  try{return json(res,200,await reconcileInventory(await db.list()));}
+  catch{return json(res,503,{error:'Inventory snapshot unavailable'});}
+ }
  if(req.method==='GET'&&path==='/api/admin/audit')return json(res,200,await db.audit());
  if(req.method==='POST'&&path==='/api/admin/contribution')return json(res,200,contribution(await body(req)));
  const match=/^\/api\/admin\/variants\/([A-Z0-9-]+)$/.exec(path);if(req.method==='PATCH'&&match)return json(res,200,await db.update(match[1],await body(req)));
  return json(res,404,{error:'Not found'});
  }catch(e){const known=/^(Expected revision|Unknown or immutable field|No changes|Invalid |Source note|Unknown SKU|Unknown page|Revision conflict|Record the source|GTIN already assigned|Request too large|Provide nonnegative)/.test(e.message);if(runtime.privateMode&&!known){console.error('Private admin request failed');return json(res,500,{error:'Request failed'});}return json(res,e.message.startsWith('Revision conflict')?409:400,{error:e.message});}});
 server.requestTimeout=20000;server.headersTimeout=10000;
-server.listen(port,runtime.bind,()=>{if(runtime.privateMode)console.log('Private admin ready on port '+server.address().port);else console.log('Private admin: http://127.0.0.1:'+server.address().port+'\nSession token: '+runtime.token);});
+const bind=process.env.CI==='true'&&process.env.STACK_CI_TEST==='true'?'127.0.0.1':runtime.bind;
+server.listen(port,bind,()=>{if(runtime.privateMode)console.log('Private admin ready on port '+server.address().port);else console.log('Private admin: http://127.0.0.1:'+server.address().port+'\nSession token: '+runtime.token);});
 for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(async()=>{try{if(stores.close)await stores.close();else{editorial.close();db.close();}}finally{process.exit(0);}});setTimeout(()=>process.exit(1),8000).unref();});

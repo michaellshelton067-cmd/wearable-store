@@ -59,6 +59,7 @@ jobs:
           npm run build
           npm run migrate
           npm run seed:drafts
+          INVENTORY_CI_TEST=true TS_NODE_TRANSPILE_ONLY=true npx --no-install medusa exec ./src/scripts/test-inventory-ci.ts
           ln -s "$(pwd)/node_modules" .medusa/server/node_modules
       - name: Prepare isolated Payload runtime
         working-directory: providers/payload

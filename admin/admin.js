@@ -80,3 +80,22 @@ $('media-form').onsubmit=async event=>{
   $('media-page').disabled=$('media-reload').disabled=false;
  }
 };
+
+$('inventory-refresh').onclick=async()=>{
+ const button=$('inventory-refresh'),status=$('inventory-status'),body=$('inventory-rows');
+ button.disabled=true;
+ body.replaceChildren();
+ status.textContent='Reading current inventory...';
+ try{
+  const snapshot=await api('inventory');
+  const labels={matched:'Matched',missing_item:'Missing SKU',no_levels:'No stock levels',over_reserved:'Over-reserved',unverified:'No draft count',mismatch:'Count differs'};
+  for(const row of snapshot.rows){
+   const tr=node('tr');
+   for(const value of [row.sku,row.draft,row.locations,row.stocked,row.reserved,row.available,labels[row.status]])
+    tr.append(node('td',value??'N/A'));
+   body.append(tr);
+  }
+  status.textContent=snapshot.matched+' of '+snapshot.rows.length+' draft counts matched at '+new Date().toLocaleTimeString()+'.';
+ }catch(error){status.textContent=error.message;}
+ finally{button.disabled=false;}
+};

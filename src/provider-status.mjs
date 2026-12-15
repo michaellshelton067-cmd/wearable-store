@@ -13,6 +13,38 @@ async function readJSON(url,headers,fetchImpl){
  let size=0,parts=[];while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>262144){await reader.cancel();throw Error('Provider response too large');}parts.push(value);}
  return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
+export async function reconcileInventory(rows,{env=process.env,fetchImpl=fetch}={}){
+ const token=env.MEDUSA_INTERNAL_READ_TOKEN;
+ if(!token||token.length<32)throw Error('Inventory not connected');
+ const url=new URL('/internal/inventory',baseURL(env.MEDUSA_INTERNAL_URL));
+ const data=await readJSON(url,{Authorization:'Bearer '+token},fetchImpl);
+ if(data?.status!=='ready'||!Array.isArray(data.items)||data.items.length>knownSkus.size)
+  throw Error('Invalid inventory snapshot');
+ const items=new Map();
+ for(const item of data.items){
+  if(!item||!knownSkus.has(item.sku)||items.has(item.sku)||
+     !Number.isSafeInteger(item.locations)||item.locations<0||
+     !Number.isSafeInteger(item.stocked)||item.stocked<0||
+     !Number.isSafeInteger(item.reserved)||item.reserved<0||
+     (!item.locations&&(item.stocked||item.reserved)))throw Error('Invalid inventory item');
+  items.set(item.sku,item);
+ }
+ const drafts=new Map(rows.map(row=>[row.sku,row.stock_quantity]));
+ if(rows.length!==knownSkus.size||drafts.size!==knownSkus.size)throw Error('Invalid draft inventory');
+ const results=Array.from(knownSkus,sku=>{
+  const draft=drafts.get(sku);
+  if(draft!==null&&(!Number.isSafeInteger(draft)||draft<0))throw Error('Invalid draft stock');
+  const item=items.get(sku);
+  if(!item?.locations)return {sku,draft,status:item?'no_levels':'missing_item'};
+  const {stocked,reserved,locations}=item;
+  const available=stocked-reserved;
+  const status=available<0?'over_reserved':draft===null?'unverified':draft===stocked?'matched':'mismatch';
+  return {sku,draft,status,stocked,reserved,locations,available};
+ });
+ const matched=results.filter(row=>row.status==='matched').length;
+ return {matched,reconciled:matched===knownSkus.size,rows:results};
+}
+
 async function medusa(env,fetchImpl){
  if(env.MEDUSA_INTERNAL_READ_TOKEN){
   try{

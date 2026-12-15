@@ -10,3 +10,7 @@ backend/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+providers/medusa/.medusa/
+providers/payload/next-env.d.ts
+*.tsbuildinfo
