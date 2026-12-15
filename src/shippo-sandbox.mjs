@@ -1,7 +1,7 @@
 export function shippoSandbox({token,fetchImpl=fetch,clock=Date.now}){
  if(typeof token!=='string'||!token.startsWith('shippo_test_'))throw Error('Shippo test token required');
  async function request(path,body){
-  const response=await fetchImpl('https://api.goshippo.com/'+path,{method:body?'POST':'GET',headers:{Authorization:'ShippoToken '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000)});
+  const response=await fetchImpl('https://api.goshippo.com/'+path,{method:body?'POST':'GET',headers:{Authorization:'ShippoToken '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw Error('Shippo request failed: '+response.status);
   return response.json();
  }

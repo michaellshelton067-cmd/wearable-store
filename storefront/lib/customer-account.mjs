@@ -27,6 +27,18 @@ function accountServices(){
 const cookieToken=async()=> (await cookies()).get('__Host-customer_session')?.value;
 const unavailable=()=>Response.json({error:'Unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});
 
+export async function sandboxQuoteAccess(request){
+ if(process.env.CUSTOMER_AUTH_ENABLED!=='true')return 503;
+ const {sessions,allowedOrigin,rateLimiter}=accountServices();
+ if(request.headers.get('origin')!==allowedOrigin)return 403;
+ try{
+  const record=await readCustomerSession({token:await cookieToken()},sessions);
+  return await rateLimiter.allow('sandbox-quote:'+record.customerId)?200:429;
+ }catch(error){
+  return error.message==='Authentication required'?401:503;
+ }
+}
+
 export async function accountAction(action,request){
  if(process.env.CUSTOMER_AUTH_ENABLED!=='true')return unavailable();
  try{
