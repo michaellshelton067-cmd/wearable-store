@@ -261,6 +261,15 @@ export function productEditor({api,node,$,refresh}){
       for(const issue of row.discovery?.issues||[])routes.append(node('p',issue.reason));
       form.append(routes);
     }
+    if(row?.preview&&id){
+      const schema=node('fieldset');schema.hidden=true;
+      schema.append(node('legend','Schema ? saved revision'),node('pre',JSON.stringify(row.preview.schema,null,2)));
+      const schemaTab=button('Schema',()=>{
+        for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==schema;
+        for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===schemaTab));
+      });
+      nav.append(schemaTab);form.append(schema);
+    }
     function values(){
       const data=Object.fromEntries([...controls].filter(([,c])=>c.input.value.trim()).map(([key,{input}])=>
         [key,input.type==='number'?Number(input.value):input.value.trim()]));

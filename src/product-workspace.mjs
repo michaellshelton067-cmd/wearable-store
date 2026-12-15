@@ -1,3 +1,4 @@
+import {productProjection} from './product-schema.mjs';
 import {discovery} from './product-discovery.mjs';
 import {metadataChecks,renderedMetadata} from './product-metadata.mjs';
 import {reserveRoute,routesFor,routePath} from './product-routes.mjs';
@@ -233,6 +234,7 @@ export function productWorkspace(pool,transaction) {
           });
         }
       }
+      row.preview=productProjection(row,row.discovery.pages[0]||{locale:'en',path:null});
       return row;
     },
     save:(id,actor,input)=>transaction(pool,c=>save(c,id,actor,input))

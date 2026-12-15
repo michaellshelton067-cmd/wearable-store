@@ -207,3 +207,7 @@ After a4b6b2a. Shared resolution for inherited, overridden and social fields, ap
 ## 2026-12-15 | PROD-13 discovery policy
 
 After 34d5a78. Added intended robots controls under SEO grants, default parent or separate variant candidates, private HTTPS origin checks, reciprocal alternates and redirect exclusion. No schema changes. Revert code and leave private noindex in force. Root 125 and four catalog integrations passed. PRIVATE_PRODUCT_ORIGIN must be a trusted HTTPS .internal origin, absent by default. Unknown observed indexing stays null. Approved cross-page targets await activation records, actual rendered canonicals remain open.
+
+## 2026-12-15 | PROD-14 schema projection
+
+After 0990a08. Private Schema tab shares product, group and breadcrumb projection with visible variant data. No seller configured. Unverified offers, ratings and reviews omitted. 200 disposable two-variant schema cases ran in 30 ms including assertions, no external validator. 126 root and four product integrations passed. Revert code for rollback, no migration. Legacy fixture schema remains on its old read path until rendered parity.
