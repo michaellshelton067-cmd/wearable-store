@@ -1,0 +1,75 @@
+import config from '@payload-config'
+import {getPayload} from 'payload'
+import {createHash,timingSafeEqual} from 'node:crypto'
+import sharp from 'sharp'
+
+export const dynamic='force-dynamic'
+const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}})
+const denied=()=>reply({error:'Unavailable'},403)
+const digest=(data:Buffer|string)=>createHash('sha256').update(data).digest('hex')
+
+export async function POST(req:Request){
+  const token=process.env.PRODUCT_ASSET_TOKEN
+  const header=Buffer.from(req.headers.get('authorization')||'')
+  const expected=Buffer.from('Bearer '+token)
+  if(!token||!/^[a-f0-9]{64}$/.test(token)||header.length!==expected.length||
+    !timingSafeEqual(header,expected)||process.env.RAILWAY_PUBLIC_DOMAIN||process.env.RAILWAY_TCP_PROXY_DOMAIN)return denied()
+  if(!Number(req.headers.get('content-length'))||Number(req.headers.get('content-length'))>3000000)return denied()
+  try{
+    const {actor,product,action,filename,rights,bytes,x=50,y=50,asset}=await req.json()
+    if(typeof actor!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(actor)||
+      typeof product!=='string'||!/^prod_[a-zA-Z0-9]+$/.test(product))return denied()
+    const cms=await getPayload({config})
+    const collection='product-records' as const
+    const find=async(identity:string)=>(await cms.find({collection,where:{identity:{equals:identity}},
+      limit:1,depth:0,overrideAccess:true})).docs[0]
+    if(action==='upload'){
+      if(typeof filename!=='string'||!/^[a-zA-Z0-9_-]{1,90}\.(png|jpe?g|webp)$/i.test(filename)||
+        typeof rights!=='string'||!rights.trim()||rights.length>300||typeof bytes!=='string'||
+        ![x,y].every(n=>Number.isInteger(n)&&n>=0&&n<=100))return denied()
+      const original=Buffer.from(bytes,'base64')
+      if(!original.length||original.length>2000000||original.toString('base64')!==bytes)return denied()
+      const image=sharp(original,{limitInputPixels:12000000,failOn:'warning'})
+      const meta=await image.metadata()
+      if(!['jpeg','png','webp'].includes(meta.format)||Number(meta.pages||1)!==1)return denied()
+      const normalized=await image.rotate().png().toBuffer({resolveWithObject:true})
+      const {width,height}=normalized.info
+      const identity=digest(product+':'+digest(normalized.data)+':'+x+':'+y)
+      if(await find(identity))return reply({asset:identity,duplicate:true})
+      const side=Math.min(width,height)
+      const crop={width:side,height:side,left:Math.round((width-side)*x/100),top:Math.round((height-side)*y/100)}
+      const files:Record<string,string>={}
+      for(const size of new Set([Math.min(side,400),Math.min(side,960)])){
+        for(const format of ['webp','avif'] as const){
+          files[size+'.'+format]=(await sharp(normalized.data).extract(crop).resize(size).toFormat(format).toBuffer()).toString('base64')
+        }
+      }
+      await cms.create({collection,overrideAccess:true,data:{identity,product,actor,kind:'asset',
+        record:{filename,rights,width,height,x,y,original:bytes,files}}})
+      return reply({asset:identity,duplicate:false})
+    }
+    if(action==='list'){
+      const results=await cms.find({collection,where:{and:[{product:{equals:product}},{kind:{equals:'asset'}}]},
+        depth:0,limit:50,overrideAccess:true})
+      const items=[]
+      for(const doc of results.docs){
+        const {filename,width,height,x,y,rights,files}=doc.record as any
+        const approved=!!await find('approved-'+doc.identity)
+        items.push({asset:doc.identity,filename,width,height,x,y,rights,approved,
+          sizes:Object.keys(files)})
+      }
+      return reply({items})
+    }
+    if(typeof asset!=='string'||!/^[a-f0-9]{64}$/.test(asset))return denied()
+    const source=await find(asset)
+    if(!source||source.kind!=='asset'||source.product!==product)return denied()
+    const identity='approved-'+asset
+    if(action==='approve'&&source.actor!==actor){
+      if(!await find(identity))await cms.create({collection,overrideAccess:true,data:{
+        identity,actor,product,kind:'approval',record:{asset}}})
+      return reply({approved:true})
+    }
+    if(action==='check')return reply({approved:!!await find(identity)})
+    return denied()
+  }catch{return reply({error:'Unable to process asset'},422)}
+}

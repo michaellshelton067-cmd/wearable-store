@@ -31,11 +31,24 @@ const seoPages: CollectionConfig = {
   {name:'reviewNote',type:'textarea',maxLength:1000},
  ],
 }
+// Immutable internal revisions. Public REST, GraphQL and ordinary editor sessions
+// cannot read originals or bypass review through direct collection writes.
+const productRecords: CollectionConfig = {
+ slug:'product-records',admin:{hidden:true},lockDocuments:false,
+ access:{read:()=>false,create:()=>false,update:()=>false,delete:()=>false},
+ fields:[
+  {name:'identity',type:'text',required:true,unique:true},
+  {name:'product',type:'text',required:true,index:true},
+  {name:'kind',type:'text',required:true},
+  {name:'actor',type:'text',required:true},
+  {name:'record',type:'json',required:true}
+ ]
+}
 export default buildConfig({
  secret,
  admin:{user:'editors',importMap:{baseDir:path.dirname(fileURLToPath(import.meta.url))}},
  typescript:{outputFile:path.resolve(path.dirname(fileURLToPath(import.meta.url)),'payload-types.ts')},
  db:postgresAdapter({pool:{connectionString:db},push:false,disableCreateDatabase:true}),
- collections:[editors,readers,seoPages],
+ collections:[editors,readers,seoPages,productRecords],
  globals:[brandSettings],
 })

@@ -187,3 +187,7 @@ After b94192f. Native region, list and price read with variant identity checks, 
 ## 2026-12-15 | PROD-08 stock observations
 
 After 278f6ca. Native product stock endpoint, inventory tab, link to stock reconciliation and stock_observation history. Unmanaged, missing and ambiguous records do not promise stock. Medusa build, 120 root tests, mobile browser and catalog tests passed. Native HTTP verified one location and zero available for each of 48 fixtures. test-product-stock-ci.ts raced reservation with native stock edit, released reservation twice and checked stock and reservation totals before restoring zero. Revert code and preserve observations for rollback. Snapshots only describe observed changes. A full staff adjustment audit and write workflow remain open. No external acceptance.
+
+## 2026-12-15 | PROD-09 private media review
+
+After 9ebedb2. Added Payload product_records migration on a disposable copy and promoted already installed Sharp to direct dependency. Typecheck, production build, real Payload integration, 120 root tests, mobile and PostgreSQL products passed. Rights, duplicate detection, derivative dimensions, EXIF removal and restoration documented in [acceptance register](product-acceptance.md). Four production audits remain at five moderate in Payload only. Revert admin and provider code together, retain private originals and restore from wearable_payload_preprod09 on the disposable setup if required. Missing image presentation and visual reviewer previews still open.

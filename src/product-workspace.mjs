@@ -1,3 +1,4 @@
+import {assetRequest,galleryValid} from './product-assets.mjs';
 import {observeStock} from './product-stock.mjs';
 import {priceContext,validPriceScope} from './product-pricing.mjs';
 import {inspect,permissions} from '../admin/product-rules.mjs';
@@ -74,6 +75,13 @@ export function productWorkspace(pool,transaction) {
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
     const row=await detail(c,id,actor,true);
     check(row.revision===revision && row.status==='draft',409,'Revision conflict. Reload the product.');
+    if(patch?.gallery){
+      check(galleryValid(patch.gallery,row.fields.variants),422,'Invalid media assignment');
+      for(const {asset} of patch.gallery){
+        const result=await assetRequest(id,actor,{action:'check',asset}).catch(()=>null);
+        check(result?.approved===true,422,'Independent rights approval required');
+      }
+    }
     if(patch?.prices){
       const context=await priceContext(row).catch(()=>null);
       check(context,503,'Native price verification unavailable');
@@ -118,13 +126,13 @@ export function productWorkspace(pool,transaction) {
   async function create(actor,input){
     check(actor.can('commerce')&&!actor.scope);
     validate(actor,input);
-    check(input.revision===0 && !input.patch.prices && input.patch.name && !input.action,422,'Name required');
+    check(input.revision===0 && !input.patch.gallery && !input.patch.prices && input.patch.name && !input.action,422,'Name required');
     const {operation}=input;
     if(input.source){
       const original=await detail(pool,input.source,actor);
       check(input.sourceRevision===original.revision,409,'Source revision changed');
       const copy=Object.fromEntries(Object.entries(original.fields).filter(([key])=>
-        actor.can(fields.get(key))&&!['cost','slug','alt','variants','prices'].includes(key)));
+        actor.can(fields.get(key))&&!['cost','slug','alt','variants','prices','gallery'].includes(key)));
       input={...input,patch:{...copy,...input.patch}};
       validate(actor,input);
     }
@@ -160,6 +168,13 @@ export function productWorkspace(pool,transaction) {
   }
   return {
     create,
+    assets:async(id,actor,input)=>{
+      check(actor.can('media'));
+      const row=await detail(pool,id,actor);
+      check(row.status==='draft'&&['list','upload','approve'].includes(input.action));
+      if(input.action==='approve')check(actor.can('approval'));
+      return assetRequest(id,actor,input).catch(()=>{throw new ProductError(422,'Check file, rights, reviewer and private CMS connection');});
+    },
     list:(actor,params)=>searchProducts(pool,actor,params),
     read:async(id,actor)=>{
       const row=visible(await detail(pool,id,actor),actor);

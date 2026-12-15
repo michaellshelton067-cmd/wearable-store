@@ -10,7 +10,7 @@ export const groups={
 export const permissions={
   ...Object.fromEntries(Object.entries(groups).flatMap(([group,items])=>Object.keys(items).map(key=>[key,
     ({General:'commerce',Content:'content',Shipping:'commerce',Attributes:'commerce',SEO:'seo'})[group]]))),
-  prices:'price',variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
+  gallery:'media',prices:'price',variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
 };
 export function inspect(fields){
   const issues=[];
@@ -18,6 +18,7 @@ export function inspect(fields){
     issues.push({version:1,field,reason,remedy,severity,owner:permissions[field],evidence:String(fields[field]??'').length});
   }
   for(const [key,value] of Object.entries(fields)){
+    if(key==='gallery')continue;
     if(key==='prices'){
       const error=priceError(value);
       if(error)issue(key,error,'Correct the pricing rows','blocker');

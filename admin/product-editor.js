@@ -156,10 +156,78 @@ export function productEditor({api,node,$,refresh}){
       const link=node('a','Open stock reconciliation');link.href='#inventory';
       inventory.append(details,link);
     }
+    const media=node('fieldset'),library=node('div'),selection=node('div'),message=node('p');
+    const gallery=structuredClone(original.gallery||[]);
+    media.hidden=true;
+    const mediaTab=button('Media',()=>{
+      for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==media;
+      for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===mediaTab));
+      if(id)assets({action:'list'});
+    });
+    nav.append(mediaTab);form.append(media);
+    media.append(node('legend','Private originals'));
+    const file=node('input'),rights=node('input'),x=node('input'),y=node('input');
+    file.type='file';file.accept='image/jpeg,image/png,image/webp';
+    for(const axis of [x,y]){axis.type='number';axis.min='0';axis.max='100';axis.value='50';}
+    function field(title,input,wrap=media){
+      const label=node('label',title);label.append(input);wrap.append(label);
+    }
+    function draw(){
+      selection.replaceChildren();
+      gallery.forEach((item,i)=>{
+        const line=node('div'),role=node('select'),alt=node('input'),variant=node('select');
+        line.append(node('strong',(i+1)+' ? '+item.asset.slice(0,12)));
+        for(const r of ['primary','detail','decorative'])role.add(new Option(r,r));
+        role.value=item.role;alt.value=item.alt;
+        variant.add(new Option('All variants',''));
+        for(const v of original.variants||[])variant.add(new Option(v.sku,v.id));
+        variant.value=item.variant||'';
+        role.onchange=()=>{item.role=role.value;if(item.role==='decorative')item.alt=alt.value='';};
+        alt.oninput=()=>{item.alt=alt.value;};
+        variant.onchange=()=>{if(variant.value)item.variant=variant.value;else delete item.variant;};
+        field('Role',role,line);field('Alternative text',alt,line);field('Variant',variant,line);
+        if(i)line.append(button('Move up',()=>{gallery.splice(i,1);gallery.splice(i-1,0,item);draw();form.oninput();}));
+        line.append(button('Remove assignment',()=>{gallery.splice(i,1);draw();form.oninput();}));
+        selection.append(line);
+      });
+    }
+    async function assets(input){
+      try{
+        const result=await api('products/'+id+'/assets',{method:'POST',body:JSON.stringify(input)});
+        if(input.action!=='list'){
+          message.textContent=result.duplicate?'Already in library':'Recorded';
+          return assets({action:'list'});
+        }
+        library.replaceChildren();
+        for(const asset of result.items){
+          const line=node('p',asset.filename+' ? '+asset.width+' ? '+asset.height+' ? '+asset.rights+' ? '+asset.sizes.join(', '));
+          line.append(asset.approved?button('Assign',()=>{
+            if(!gallery.some(g=>g.asset===asset.asset)){
+              gallery.push({asset:asset.asset,role:gallery.length?'detail':'primary',alt:''});draw();form.oninput();
+            }
+          }):button('Approve rights',()=>assets({action:'approve',asset:asset.asset})));
+          library.append(line);
+        }
+      }catch(error){message.textContent=error.message;}
+    }
+    if(!id)media.append(node('p','Save a draft before uploading media.'));
+    else{
+      field('Original (up to 2 MB)',file);field('Rights evidence',rights);field('Crop X %',x);field('Crop Y %',y);
+      media.append(button('Upload for review',()=>{
+        const original=file.files[0];
+        if(!original||original.size>2000000||!rights.value.trim()){message.textContent='Choose an original and provide rights evidence.';return;}
+        const reader=new FileReader();
+        reader.onload=()=>assets({action:'upload',filename:original.name,rights:rights.value,
+          x:Number(x.value),y:Number(y.value),bytes:reader.result.split(',')[1]});
+        reader.readAsDataURL(original);
+      }),message,library,selection);
+      draw();
+    }
     function values(){
       const data=Object.fromEntries([...controls].filter(([,c])=>c.input.value.trim()).map(([key,{input}])=>
         [key,input.type==='number'?Number(input.value):input.value.trim()]));
       if(records.length)data.variants=records.map(read=>read());
+      if(id&&JSON.stringify(gallery)!==JSON.stringify(original.gallery||[]))data.gallery=gallery;
       const proposals=offers.map(read=>read()).filter(Boolean);
       if(proposals.length)data.prices=proposals;
       return data;
