@@ -1,14 +1,17 @@
 import {minorUnits} from '../admin/price-rules.mjs';
-export async function priceContext(row,env=process.env){
+export async function nativeContext(row,kind,env=process.env){
   const token=env.MEDUSA_INTERNAL_READ_TOKEN;
   const url=new URL(env.MEDUSA_INTERNAL_URL);
   if(!token||token.length<32||url.protocol!=='http:'||url.username||url.password||!url.port||
     !(/^([a-z0-9-]+\.)+railway\.internal$/.test(url.hostname)||
       (env.STACK_CI_TEST==='true'&&url.hostname==='127.0.0.1')))throw Error('Missing private provider');
-  const response=await fetch(new URL('/internal/product-pricing?id='+encodeURIComponent(row.id),url),
+  const response=await fetch(new URL('/internal/product-'+kind+'?id='+encodeURIComponent(row.id),url),
     {headers:{Authorization:'Bearer '+token},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000)});
   if(!response.ok)throw Error('Pricing unavailable');
-  const data=await response.json();
+  return response.json();
+}
+export async function priceContext(row,env=process.env){
+  const data=await nativeContext(row,'pricing',env);
   const variants=row.fields.variants||[];
   if(data.id!==row.id||!Array.isArray(data.variants)||data.variants.length!==variants.length||
     !Array.isArray(data.regions)||!Array.isArray(data.lists))throw Error('Unverified price scope');

@@ -41,6 +41,10 @@ test('Medusa native drafts are private and retry safe',{timeout:300000},async()=
     let compared=0,drift=0;
     for(const record of mapped.rows){
       const product=await stores.products.read(record.id,actor);
+      assert.ok(product.inventory,'Native inventory missing');
+      assert.equal(product.inventory.items.length,8);
+      assert.ok(product.inventory.items.every(v=>v.available===0&&v.locations.length===1));
+      assert.ok(product.inventory.history.length);
       assert.ok(product.pricing,'Native pricing missing');
       for(const variant of product.fields.variants){
         const line=projection.variants.find(r=>r.sku===variant.sku);

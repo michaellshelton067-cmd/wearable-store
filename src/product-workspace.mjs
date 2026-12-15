@@ -1,3 +1,4 @@
+import {observeStock} from './product-stock.mjs';
 import {priceContext,validPriceScope} from './product-pricing.mjs';
 import {inspect,permissions} from '../admin/product-rules.mjs';
 import {nativeDraft} from './native-product.mjs';
@@ -162,6 +163,7 @@ export function productWorkspace(pool,transaction) {
     list:(actor,params)=>searchProducts(pool,actor,params),
     read:async(id,actor)=>{
       const row=visible(await detail(pool,id,actor),actor);
+      row.inventory=await observeStock(pool,row).catch(()=>null);
       if(actor.can('price')){
         row.pricing=await priceContext(row).catch(()=>null);
         if(row.pricing){

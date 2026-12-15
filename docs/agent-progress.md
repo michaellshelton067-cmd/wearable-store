@@ -183,3 +183,7 @@ After bdee8d4. Added native variants on creation, explicit retirement and option
 ## 2026-12-15 | PROD-07 price comparison and proposals
 
 After b94192f. Native region, list and price read with variant identity checks, minor units, explicit free policy, restricted cost, comparison and price diff. No schema change. Revert code to roll back. Medusa build and HTTP pricing test, 119 root tests, browser and database integrations passed. Compared 48 private quotes against their catalog projections and native base prices. All 48 native prices differ because test-commerce-ci.ts deliberately uses USD 12.34. Preserve that fixture and keep activation blocked. Price proposals stay separate until activation. Native price list creation, promo schedules and rendered parity on approved content remain open.
+
+## 2026-12-15 | PROD-08 stock observations
+
+After 278f6ca. Native product stock endpoint, inventory tab, link to stock reconciliation and stock_observation history. Unmanaged, missing and ambiguous records do not promise stock. Medusa build, 120 root tests, mobile browser and catalog tests passed. Native HTTP verified one location and zero available for each of 48 fixtures. test-product-stock-ci.ts raced reservation with native stock edit, released reservation twice and checked stock and reservation totals before restoring zero. Revert code and preserve observations for rollback. Snapshots only describe observed changes. A full staff adjustment audit and write workflow remain open. No external acceptance.

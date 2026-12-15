@@ -29,3 +29,10 @@ CREATE TABLE IF NOT EXISTS wearable_draft.variant_proposal_key (
   proposed_sku text UNIQUE NOT NULL,
   gtin text UNIQUE
 );
+CREATE TABLE IF NOT EXISTS wearable_draft.stock_observation (
+  seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  product_id text NOT NULL REFERENCES wearable_draft.product_identity,
+  observed_at timestamptz NOT NULL DEFAULT now(),
+  snapshot jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS product_stock_history ON wearable_draft.stock_observation(product_id,seq DESC);

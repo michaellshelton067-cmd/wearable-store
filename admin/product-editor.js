@@ -134,6 +134,28 @@ export function productEditor({api,node,$,refresh}){
         pricing.append(group);
       }
     }
+    const inventory=node('fieldset');inventory.hidden=true;
+    inventory.append(node('legend','Medusa inventory'));
+    const stockTab=button('Inventory',()=>{
+      for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==inventory;
+      for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===stockTab));
+    });
+    nav.append(stockTab);form.append(inventory);
+    if(!id||!row.inventory?.items.length)inventory.append(node('p','Stock unknown. Verify the native inventory link.'));
+    else{
+      for(const v of row.inventory.items){
+        inventory.append(node('h4',v.sku+' ? available '+(v.available??'unknown')),
+          node('p','Backorders '+(v.backorder?'allowed':'disabled')));
+        for(const level of v.locations)inventory.append(node('p',level.location+' ? stocked '+level.stocked+
+          ' ? reserved '+level.reserved+' ? available '+level.available));
+      }
+      const details=node('details');
+      details.append(node('summary','Observed inventory changes'));
+      for(const event of row.inventory.history)details.append(node('p',event.observed_at+' ? '+
+        event.snapshot.map(v=>v.sku+' '+(v.available??'unknown')).join(', ')));
+      const link=node('a','Open stock reconciliation');link.href='#inventory';
+      inventory.append(details,link);
+    }
     function values(){
       const data=Object.fromEntries([...controls].filter(([,c])=>c.input.value.trim()).map(([key,{input}])=>
         [key,input.type==='number'?Number(input.value):input.value.trim()]));
