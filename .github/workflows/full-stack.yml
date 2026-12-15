@@ -41,7 +41,7 @@ jobs:
           psql -h 127.0.0.1 -U ci -d wearable_medusa -v ON_ERROR_STOP=1 -c 'CREATE DATABASE wearable_payload'
           psql -h 127.0.0.1 -U ci -d wearable_medusa -v ON_ERROR_STOP=1 -c 'CREATE DATABASE wearable_catalog'
           echo '127.0.0.1 draft-admin.railway.internal medusa.railway.internal payload.railway.internal' | sudo tee -a /etc/hosts
-      - run: npm install --no-package-lock --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm test
       - name: Prepare isolated Medusa runtime
         working-directory: providers/medusa
@@ -74,11 +74,20 @@ jobs:
       - name: Build storefront
         working-directory: storefront
         run: |
-          npm install --no-package-lock --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm test
           npm run build
+          npm run test:accessibility
       - name: Verify actual connected HTTP services
         run: node scripts/full-stack-ci.mjs
+      - name: Record installed dependencies and declared licenses
+        run: node scripts/dependency-inventory.mjs > dependency-inventory.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dependency-inventory
+          path: dependency-inventory.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Remove disposable fixture key
         if: always()
         run: rm -f /tmp/wearable-ci-payload-key

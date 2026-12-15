@@ -20,8 +20,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-package-lock --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
+      - run: npm run test:accessibility
       - name: Production HTTP smoke test and timing
         run: node scripts/smoke-production.mjs
