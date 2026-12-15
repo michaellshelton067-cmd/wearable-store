@@ -251,6 +251,12 @@ export function productEditor({api,node,$,refresh}){
     for(const code of Object.keys(original.translations||{}))languages.append(button(code,()=>{locale.value=code;loadLanguage();}));
     if(id)languages.append(button('Edit language',loadLanguage),translated);
     else languages.append(node('p','Save a native product first.'));
+    if(id&&row.routes?.length){
+      const routes=node('details');
+      routes.append(node('summary','Private URL and redirect preview'));
+      for(const r of row.routes)routes.append(node('p',r.path+(r.redirect?' ? '+r.redirect:' ? current')));
+      form.append(routes);
+    }
     function values(){
       const data=Object.fromEntries([...controls].filter(([,c])=>c.input.value.trim()).map(([key,{input}])=>
         [key,input.type==='number'?Number(input.value):input.value.trim()]));

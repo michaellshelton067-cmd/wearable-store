@@ -59,7 +59,7 @@ test('Medusa native drafts are private and retry safe',{timeout:300000},async()=
     assert.equal(compared,48);
     console.log('Native versus private quote discrepancies',drift);
     const input={operation:randomUUID(),reason:'Integration test',revision:0,patch:{
-      name:'Loose tea',slug:'loose-tea',topic:'tea',intent:'transactional',cost:123,
+      name:'Loose tea',slug:'loose-tea-'+randomUUID(),topic:'tea',intent:'transactional',cost:123,
       description:'Loose leaf tea',variants:['100g','250g'].map(size=>({sku:'TEA-'+randomUUID(),options:{Size:size}})),attributes:'Organic|boolean|false'}};
     const [one,retry]=await Promise.all([stores.products.create(actor,input),stores.products.create(actor,input)]);
     assert.equal(one.id,retry.id);

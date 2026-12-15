@@ -36,3 +36,23 @@ CREATE TABLE IF NOT EXISTS wearable_draft.stock_observation (
   snapshot jsonb NOT NULL
 );
 CREATE INDEX IF NOT EXISTS product_stock_history ON wearable_draft.stock_observation(product_id,seq DESC);
+CREATE TABLE IF NOT EXISTS wearable_draft.product_route (
+  path text PRIMARY KEY,
+  product_id text NOT NULL REFERENCES wearable_draft.product_identity,
+  locale text NOT NULL,
+  current boolean NOT NULL,
+  revision integer NOT NULL,
+  changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_product_route ON wearable_draft.product_route(product_id,locale) WHERE current;
+CREATE TABLE IF NOT EXISTS wearable_draft.product_route_event (
+  operation uuid NOT NULL,
+  product_id text NOT NULL REFERENCES wearable_draft.product_identity,
+  locale text NOT NULL,
+  revision integer NOT NULL,
+  previous text,
+  path text NOT NULL,
+  actor text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(operation,locale)
+);

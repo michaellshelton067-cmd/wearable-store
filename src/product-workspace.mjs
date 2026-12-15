@@ -1,3 +1,4 @@
+import {reserveRoute,routesFor,routePath} from './product-routes.mjs';
 import {assetRequest,galleryValid} from './product-assets.mjs';
 import {observeStock} from './product-stock.mjs';
 import {priceContext,validPriceScope} from './product-pricing.mjs';
@@ -127,8 +128,13 @@ export function productWorkspace(pool,transaction) {
     const changed=archive?['status']:Object.keys(patch).filter(k=>row.fields[k]!==patch[k]);
     check(changed.length,422,'No changes');
     const next={...row,status:archive?'archived':'draft',revision:revision+1,fields:{...row.fields,...patch}};
+    if(patch?.slug!==undefined)check(await reserveRoute(c,next,'en',patch.slug,operation,actor),409,'Reserved or conflicting handle');
     if(patch?.translation){
       const {locale,content}=patch.translation;
+      if(content.slug!==undefined){
+        check(locale!=='en'||!patch.slug,422,'One English handle per revision');
+        check(await reserveRoute(c,next,locale,content.slug,operation,actor),409,'Reserved or conflicting handle');
+      }
       const revision=await assetRequest(id,actor,{action:'editorial',operation,locale,content}).catch(()=>null);
       check(revision?.identity,503,'Localized revision unavailable. Retry the same operation.');
       next.fields.translations={...row.fields.translations,[locale]:{content,identity:revision.identity}};
@@ -148,6 +154,7 @@ export function productWorkspace(pool,transaction) {
     check(actor.can('commerce')&&!actor.scope);
     validate(actor,input);
     check(input.revision===0 && !input.patch.translation && !input.patch.gallery && !input.patch.prices && input.patch.name && !input.action,422,'Name required');
+    if(input.patch.slug)check(routePath(input.patch.slug,'en'),422,'Reserved handle');
     const {operation}=input;
     if(input.source){
       const original=await detail(pool,input.source,actor);
@@ -176,6 +183,11 @@ export function productWorkspace(pool,transaction) {
           check(!conflict.rowCount,409,'Identifier already reserved');
         }
       }
+      if(input.patch.slug){
+        await c.query('SELECT pg_advisory_xact_lock(784211004)');
+        const prior=await c.query('SELECT 1 FROM wearable_draft.product_route WHERE path=$1',[routePath(input.patch.slug,'en')]);
+        check(!prior.rowCount,409,'Reserved or conflicting handle');
+      }
       let native;
       try{native=await nativeDraft(operation,input.patch.name,input.patch.variants);}
       catch{throw new ProductError(503,'Medusa draft unconfirmed. Retry the same operation.');}
@@ -199,6 +211,7 @@ export function productWorkspace(pool,transaction) {
     list:(actor,params)=>searchProducts(pool,actor,params),
     read:async(id,actor)=>{
       const row=visible(await detail(pool,id,actor),actor);
+      row.routes=await routesFor(pool,id);
       row.inventory=await observeStock(pool,row).catch(()=>null);
       if(actor.can('price')){
         row.pricing=await priceContext(row).catch(()=>null);

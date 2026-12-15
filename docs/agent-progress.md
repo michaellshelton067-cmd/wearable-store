@@ -195,3 +195,7 @@ After 9ebedb2. Added Payload product_records migration on a disposable copy and 
 ## 2026-12-15 | PROD-10 localized editorial revisions
 
 After 50aafa8. Reused private product_records, no schema changes. Language tab and immutable Payload revisions keyed by native ID, locale and operation. Empty and untranslated values differ. Payload build, private integration with German revision, 121 root tests and three catalog integrations passed. Blocked self-links, invalid markup and skipped heading levels. Roll back code and preserve immutable content for reconciliation. Editorial records remain drafts. No external acceptance.
+
+## 2026-12-15 | PROD-11 route reservations
+
+After e8f08d7. Added product_route and product_route_event, private preview of current and prior paths. Competing edits produced one winner. Legacy path retained, reserved names refused, earlier slug restored and all redirects resolve directly. Root 121, four catalog integrations including browser, native Medusa test passed. Reapply an owned previous slug at the current revision to roll back. This does not reroute storefront traffic. Private activation and rendered redirects open.
