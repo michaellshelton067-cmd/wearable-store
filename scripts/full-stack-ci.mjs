@@ -65,6 +65,9 @@ try{
  const rendered=await fetch(store+'/oura-ring-5/gold');assert.equal(rendered.status,200);assert.match(rendered.headers.get('x-robots-tag')||'',/noindex/);const html=await rendered.text();assert.ok(html.includes('Integration fixture title'));assert.ok(!html.includes('Integration fixture review'));
  const variants=await json(admin+'/api/admin/catalog',{headers:auth});const variant=variants.rows.find(v=>v.sku==='OR5-GOLD-6');assert.ok(variant);
  await json(admin+'/api/admin/variants/OR5-GOLD-6',{method:'PATCH',headers:auth,body:JSON.stringify({revision:variant.revision,retail_price_cents:12345,source_note:'Disposable CI price fixture'})});
+ const pricedPage=await fetch(store+'/oura-ring-5/gold');
+ assert.equal(pricedPage.status,200);
+ assert.ok((await pricedPage.text()).includes('Size 6, draft price $123.45'));
  const quote=await json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})});
  assert.equal(quote.draft_subtotal_cents,24690);assert.equal(quote.price_source,'postgresql-draft');assert.equal(quote.checkout_available,false);assert.equal(quote.inventory_verified,false);
  const concurrentQuotes=await Promise.all(Array.from({length:12},()=>json(store+'/api/preview/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:'gold',size:6,qty:2}]})})));

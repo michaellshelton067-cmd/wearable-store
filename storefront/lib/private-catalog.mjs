@@ -29,3 +29,20 @@ export function applyPrivatePrices(reference,projection){
  });
  return {...reference,lines,price_source:'postgresql-draft',draft_subtotal_cents:lines.reduce((n,line)=>n+line.draft_total_cents,0)};
 }
+
+export async function previewPrices(product, options = {}) {
+ const {env = process.env} = options;
+ if (env.RAILWAY_PUBLIC_DOMAIN || env.RAILWAY_TCP_PROXY_DOMAIN) return {};
+ try {
+  const catalog = await getPrivateCatalog(options);
+  if (!catalog) return {};
+  const prices = {};
+  for (const size of product.sizes) {
+   const record = catalog.get(product.id + ':' + size);
+   if (record.draft_price_cents !== null) prices[size] = record.draft_price_cents;
+  }
+  return prices;
+ } catch {
+  return {};
+ }
+}
