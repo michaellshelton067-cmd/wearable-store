@@ -5,6 +5,9 @@ Deliver a reusable open-source commerce platform and private Oura-branded client
 Next.js storefront, Medusa commerce, Payload CMS, custom admin, PostgreSQL (Neon), Redis, Coolify/Contabo private staging. Existing Railway staging must remain intact until validated migration.
 ## Working rules
 Work on dev/full-stack-integration or a task branch from it. Inspect existing implementation before adding modules. Prefer integrated working features over placeholders. Never expose secrets, disable authentication, force-push, publish public services, change DNS, enable live payments, or deploy production without explicit approval. Do not modify unrelated services. Use disposable test databases and sandbox credentials only.
+## Active priority
+Pause general V71-V100 work. Implement docs/PAYMENT_MODULE_SPEC.md in PAY-01 through PAY-15 order and maintain docs/payment-roadmap.md plus docs/agent-progress.md. Preserve working Stripe and PayPal adapters and Medusa authority. Prioritize verified payment-to-order synchronization, idempotency and safe recovery. Never fulfill from submission alone. No automatic routing, rule builder, arbitrary plugins or live activation. Fees stay off.
+Use cost-free local acceptance before commits. Keep PR 32 open. Use [skip ci] on pushes. Hosted CI stays off until secrets, workflow permissions and client assets clear public repository review. Only free standard runners may be used after clearance. Distinguish local results from external sandbox and hosted acceptance.
 ## Roadmap in dependency order
 V45 register brand settings in Payload, migration, authenticated read and storefront integration.
 V46 product management: catalog, variants, media, pricing, revision checks.

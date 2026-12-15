@@ -1,0 +1,43 @@
+# Payment roadmap and gap matrix
+
+Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general admin sequence. A partial row is not acceptance. Proceed in order and keep existing sandbox behavior intact.
+
+| Phase | Existing evidence | Remaining work |
+|---|---|---|
+| PAY-01 | Admin AES-GCM vault, Stripe account and PayPal app checks, masked rotation, role history | Managed sandbox path implemented locally below. External verification pending. No live credential storage or activation |
+| PAY-02 | Stripe hosted Payment Element, Express Checkout and automatic methods, PayPal redirect | Display order, title, description and express control added. Still need icons, instructions, native eligibility evidence including installments and Pay Later, manual methods |
+| PAY-03 | Latest 50 payments, 10 events, local lookup command | Filters, paging, detail, order links, lifecycle actions, complete sanitized logs and CSV |
+| PAY-04 | Full provider refund command, bounded CI ledger | Provider partial and line refunds, alternate destinations, staff limits, reasons, approvals, credit notes, restocking |
+| PAY-05 | Native Medusa test orders and separate sandbox attempts | Authoritative order binding, native authorization, capture, cancel and refund synchronization, async recheck and reservation idempotency |
+| PAY-06 | Stripe raw signature and freshness, PayPal verification API, delivery uniqueness and state lookup | Admin setup, PayPal freshness, durable failure diagnostics, retry, replay, dead letters and disorder coverage |
+| PAY-07 | Expiring quotes, pending state | Failure classification, abandoned attempts, unpaid orders, expiring holds, retry links, reminders and cancellation |
+| PAY-08 | No payment link service | Bound draft and order links, single-use settlement and status |
+| PAY-09 | No dispute records | Deadlines, evidence, exposure, alerts, submission and outcomes |
+| PAY-10 | Local ledger comparison and single attempt lookup | Provider payout import, fee and net reconciliation, exception queue and exports |
+| PAY-11 | Connection checks and private service health | Measured payment diagnostics, latency, expiry, sync and settlement alerts |
+| PAY-12 | No payment delivery subsystem | Templates, event subscriptions, adapters, delivery history and retries |
+| PAY-13 | Bearer roles, origin checks, encryption, masking, hosted fields | Staff identity, permissions per action, step-up, IP restrictions, append-only attribution and retention |
+| PAY-14 | Local ledger net amount | Filtered, currency-separated metrics with verified denominators |
+| PAY-15 | Local browser fixtures, PostgreSQL concurrency, native commerce and recovery tests | Real provider sandbox lifecycles, integrated order evidence, full failure matrix and hosted clearance |
+
+## Acceptance gates
+
+External provider acceptance is blocked without authorized sandbox credentials and private callback testing. Keep the storefront private. Provider simulations do not establish merchant eligibility, settlement or order synchronization. Continue local work independently.
+
+CI remains paused. At baseline no push or PR runs were reported. Three workflows request contents write access. Review preserve-medusa-v27.yml, preserve-provider-artifacts.yml and synchronize-security-lockfiles.yml before any restart. Audit history and current tracked files for secrets and verify rights to client-specific assets. Keep pushes marked to skip Actions.
+
+## PAY-01 local configuration
+
+The admin and checkout must use the same private PostgreSQL database for managed operation. Apply the draft schema and disposable customer migration first. Grant checkout only read access to wearable_draft.gateway_runtime and wearable_draft.gateway_revisions in that schema. Do not grant access to the admin vault or CRM tables. The checkout still needs its existing customer and payment permissions.
+
+Set PAYMENT_SETTINGS_SOURCE=admin on admin, storefront and operator processes together. Set PAYMENT_SANDBOX_RUNTIME_KEY to an independent random 32-byte key encoded as 64 hex characters in those services. Keep PAYMENT_VAULT_KEY exclusively on admin. Never commit either key. The existing private checkout and authentication flags still apply. Stripe Tax and Shippo rate settings remain independent. No live mode exists. The default environment mode preserves earlier installations and does not use dashboard changes for checkout. Never switch credential sources while payments are in flight.
+
+Open /admin/settings/payments and use /admin/settings/payments/stripe or /admin/settings/payments/paypal. Use Connect or Rotate to provide all test credentials. Reverify existing connections before use. Stripe needs its test publishable key, test secret, signing secret and account charges capability. PayPal needs its sandbox client ID, secret and webhook ID. PayPal OAuth verifies app access only. A stored signing configuration does not establish actual callback delivery. Keep unavailable providers disabled.
+
+Enabling and ordering controls the choices presented on the next quote. Disabling blocks new starts even for previously issued quotes. The stored connection remains available for verification and refunds. Disconnect is blocked when pending, paid or refunding records depend on the provider. Rollback creates a new revision and cannot cross a credential change. Snapshots contain presentation and availability only, plus credential revision numbers. Secrets are encrypted separately for admin and server runtime, never returned by the admin APIs. A customer receives only the provider-scoped client confirmation data required by the existing SDK.
+
+Local regression requires Node 22, a disposable GATEWAY_TEST_URL on 127.0.0.1 with database wearable_gateway_ci, and installed browser dependencies. Run node --test tests/gateway-config.integration.mjs and node storefront/scripts/gateway-admin-browser.mjs. These tests use synthetic credentials with locally substituted provider verification. They do not contact merchant accounts.
+
+## Public repository review
+
+A limited pattern scan of the tracked tree and locally reachable git history found no matches for long Stripe live keys, common GitHub tokens, private key headers or AWS access key IDs. This does not clear other secret formats, artifacts, remote refs or logs. Fourteen baseline files contained the client name or matching text, including concept pages, metadata, tests, fixtures and a dependency lock. No tracked common raster or video files were found in the initial extension check. Client rights and embedded content still require review. All workflow runner declarations inspected use ubuntu-latest. Three preservation or synchronization workflows can write and push branch contents. Some actions use a moving major tag. Hosted CI remains off.
