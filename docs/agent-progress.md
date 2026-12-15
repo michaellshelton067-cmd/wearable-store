@@ -159,3 +159,7 @@ PAY-15 local batch pushed as f7a9d9d. Prepared docs/product-roadmap.md and verif
 ## 2026-12-15 | PROD-01 identity comparison
 
 Base 7892875. See [field map and mismatch report](product-identity.md). Disposable local comparison blocked 32 of 48 variants for missing Payload identity. Write guard tests, 116 root tests and 20 payment integrations passed. No schema or runtime changes. Revert this commit to remove the diagnostic. No hosted runs on the base and external acceptance stays open.
+
+## 2026-12-15 | PROD-02 identity migration
+
+After 53b4717, created disposable wearable_product_ci and wearable_editorial_ci copies of catalog and Payload. Four missing pages added as test-only fixtures in the latter. With STACK_CI_TEST=true and loopback PG variables run node scripts/product-backfill.mjs for transactional dry run, then --apply-copy for the copy only. db/product-identity.sql adds versioned product, variant and localized document keys. First commit inserted 6/48/6, replay 0/0/0. tests/product-map.integration.mjs passed before and after commit including conflict, rollback, counts, revision totals and checksums. Roll back before commit or restore the pre-migration database copy after commit. Original sources and private read path unchanged. Root 116 and storefront 25 passed. No hosted or external acceptance.

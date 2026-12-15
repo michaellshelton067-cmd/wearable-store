@@ -12,7 +12,7 @@ async function read(database, sql) {
   } finally { await db.end(); }
 }
 
-export async function fixtureReport(database='wearable_catalog') {
+export async function fixtureReport(database='wearable_catalog', editorial='wearable_payload') {
   const [drafts,pages,commerce,cms] = await Promise.all([
     read(database,'SELECT sku,finish,size AS option FROM wearable_draft.variants'),
     read(database,"SELECT page_id AS key,'en' AS locale FROM wearable_draft.editorial"),
@@ -20,7 +20,7 @@ export async function fixtureReport(database='wearable_catalog') {
       substring(p.handle from 11) AS key FROM product p LEFT JOIN product_variant v
       ON v.product_id=p.id AND v.deleted_at IS NULL
       WHERE p.deleted_at IS NULL AND p.handle LIKE 'draft-or5-%'`),
-    read('wearable_payload',`SELECT id AS "documentId",page_id AS key,'en' AS locale FROM seo_pages`)
+    read(editorial,`SELECT id AS "documentId",page_id AS key,'en' AS locale FROM seo_pages`)
   ]);
   const expected = catalog.map(({id:key,size:option,sku,finish})=>({key,option,sku,finish,locale:'en'}));
   const storefront = products.flatMap(p=>p.sizes.map(option=>({key:p.id,option})));
