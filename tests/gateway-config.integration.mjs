@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import pg from 'pg';
 import {initializeDraftSchema,transaction} from '../src/postgres-drafts.mjs';
+import {transactionAdmin} from '../src/transaction-admin.mjs';
 import {paymentAdmin} from '../src/payment-admin.mjs';
 import {checkoutGateway,capabilities} from '../src/gateway-config.mjs';
 import {beginPayment,saveQuote} from '../src/provider-payments.mjs';
@@ -54,6 +55,14 @@ test('managed checkout uses only ready credentials, protects revisions and handl
   assert.equal(response.express,false);
   assert.equal(response.publicKey,stripe.publicKey);
   assert.equal(JSON.stringify(response).includes(stripe.secret),false);
+  const monitor=transactionAdmin(pool,env,async(url,options)=>{
+   assert.ok(url.startsWith('https://api.stripe.com/v1/payment_intents/pi_'));
+   assert.equal(options.method,undefined);
+   return Response.json({id:'pi_'+nonce,amount:1234,currency:'usd',livemode:false,status:'requires_payment_method'});
+  });
+  const checked=await monitor.verify(input.id);
+  assert.equal(checked.state,'pending');
+  assert.equal(checked.operations[0].outcome,'completed');
   const stale={...input,id:(await quote()).id};
   order.find(item=>item.provider==='stripe').enabled=false;
   await vault.settings({revision:first,configuration:order});

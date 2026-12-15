@@ -18,6 +18,7 @@ $('connect').onclick=async()=>{
   }
   await load();await Promise.all([loadPayments(),loadLedger(),loadTransactions()]);
   $('workspace').hidden=false;
+  if(location.pathname.startsWith(txRoot)){$('transaction-heading').scrollIntoView();showTransaction();}
   if(location.pathname.startsWith('/admin/settings/payments'))$('payments').scrollIntoView();
   $('login').hidden=true;
   $('token').value='';
@@ -191,27 +192,75 @@ async function loadLedger(){
  finally{$('ledger-refresh').disabled=false;}
 }
 $('ledger-refresh').onclick=loadLedger;
+let txPage=1,txFilters={},txSequence=0,txSnapshot;
+const txRoot='/admin/payments/transactions',txAPI='payments/transactions/';
+const txStatus=$('transactions-status'),txDetail=$('tx-detail');
 async function loadTransactions(){
- const status=$('transactions-status'),body=$('transactions'),button=$('transactions-refresh');
- button.disabled=true;
- body.replaceChildren();
+ const request=++txSequence;
+ const body=$('transactions');
+ $('tx-prev').disabled=true;$('tx-next').disabled=true;$('tx-export').hidden=true;
+ body.replaceChildren();txStatus.textContent='Loading transactions...';
  try{
-  const data=await api('payments/transactions');
-  if(!data){status.textContent='No provider payment schema in this admin database.';return;}
-  status.textContent=data.length?'Showing '+data.length+' recorded payments.':'No provider payments recorded.';
-  for(const item of data){
-   const row=node('tr'),cell=node('td'),details=node('details');
-   details.append(node('summary',item.id));
-   for(const event of item.history)details.append(node('p',new Date(event.created_at).toLocaleString()+' / '+event.kind));
-   cell.append(details);
+  const data=await api(txAPI+'search',{method:'POST',body:JSON.stringify({...txFilters,page:txPage})});
+  if(request!==txSequence)return;
+  if(!data){txStatus.textContent='No provider payment schema in this admin database.';return;}
+  txStatus.textContent=data.count?data.count+' payments / Page '+txPage+' of '+Math.ceil(data.count/25):'No matching payments.';
+  $('tx-prev').disabled=txPage===1;
+  $('tx-next').disabled=txPage*25>=data.count;
+  txSnapshot=data.snapshot;
+  $('tx-export').hidden=!data.canExport||!data.rows.length;
+  for(const item of data.rows){
+   const row=node('tr'),cell=node('td'),a=node('a',item.id);
+   a.href=txRoot+'/'+item.id;
+   a.onclick=e=>{if(e.ctrlKey||e.metaKey)return;e.preventDefault();history.pushState(null,'',a.href);showTransaction();};
+   cell.append(a);
    row.append(node('td',new Date(item.updated_at).toLocaleString()),cell,node('td',item.provider),
     node('td',item.state),node('td',(item.amount/100).toFixed(2)));
    body.append(row);
   }
- }catch{status.textContent='Provider transaction history unavailable.';}
- finally{button.disabled=false;}
+ }catch(error){if(request===txSequence)txStatus.textContent=error.message;}
 }
-$('transactions-refresh').onclick=loadTransactions;
+let detailSequence=0;
+async function showTransaction(verify=false){
+ const request=++detailSequence;
+ const id=location.pathname.startsWith(txRoot+'/')?location.pathname.slice(txRoot.length+1):'';
+ txDetail.hidden=!id;
+ txDetail.replaceChildren();
+ if(!id)return;
+ txDetail.append(node('p',verify?'Checking provider status...':'Loading payment...'));
+ txDetail.scrollIntoView();
+ try{
+  const item=await api(txAPI+id+(verify?'/verify':''),verify?{method:'POST',body:'{}'}:{});
+  if(request!==detailSequence)return;
+  txDetail.replaceChildren(node('h3','Payment '+id),node('p',item.provider+' / USD '+(item.amount/100).toFixed(2)+' / '+item.state));
+  txDetail.append(node('p','No linked Medusa order. Fulfillment status unavailable.'));
+  for(const key of ['reference','capture','refund'])if(item[key])txDetail.append(node('p',key+' / '+item[key]));
+  if(item.canVerify)txDetail.append(actionButton('Verify provider status',()=>showTransaction(true)));
+  if(verify){txDetail.append(node('p','Provider checked.'));await loadTransactions();}
+  if(request!==detailSequence)return;
+  txDetail.append(node('h4','Payment events'));
+  for(const entry of item.history)txDetail.append(node('div',new Date(entry.created_at).toLocaleString()+' / '+entry.kind,'event'));
+  if(item.operations.length)txDetail.append(node('h4','Recent operator checks'));
+  for(const log of item.operations)txDetail.append(node('div',new Date(log.created_at).toLocaleString()+' / '+log.actor+' / '+log.outcome,'event'));
+ }catch(error){if(request===detailSequence)txDetail.replaceChildren(node('p',error.message));}
+ if(request===detailSequence)txDetail.append(actionButton('Back to transactions',()=>{history.pushState(null,'',txRoot);showTransaction();}));
+}
+$('transaction-search').onsubmit=e=>{
+ e.preventDefault();txFilters=Object.fromEntries(new FormData(e.target));txPage=1;
+ history.pushState(null,'',txRoot);showTransaction();loadTransactions();
+};
+$('tx-prev').onclick=()=>{txPage--;loadTransactions();};
+$('tx-next').onclick=()=>{txPage++;loadTransactions();};
+$('tx-export').onclick=async()=>{
+ if(!confirm('Download the current page of up to 25 sandbox transactions?'))return;
+ try{
+  const r=await fetch('/api/admin/'+txAPI+'export',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...txFilters,page:txPage,snapshot:txSnapshot})});
+  if(!r.ok)throw Error('Export unavailable');
+  const link=node('a');link.href=URL.createObjectURL(await r.blob());link.download='sandbox-payments.csv';link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+ }catch{txStatus.textContent='Export unavailable. Refresh the page to confirm the latest transactions.';}
+};
+addEventListener('popstate',()=>{if(!$('workspace').hidden)showTransaction();});
 
 const quick=$('quick-find'),results=$('quick-results');
 $('disconnect').onclick=()=>location.replace('/admin');

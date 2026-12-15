@@ -28,7 +28,7 @@ try{
  const setup=settings.configuration.map(item=>({...item,enabled:false}));
  await vault.settings({revision:settings.revision,configuration:setup});
  child=spawn(process.execPath,['admin-server.mjs'],{cwd:new URL('../../',import.meta.url),stdio:['ignore','pipe','pipe'],
-  env:{...process.env,...config,ADMIN_MODE:'local',ADMIN_PORT:'0',DRAFT_STORAGE:'postgres',DATABASE_URL:url.href,ADMIN_READER_TOKEN:reader}});
+  env:{...process.env,...config,PAYMENT_EXPORT_ENABLED:'true',ADMIN_MODE:'local',ADMIN_PORT:'0',DRAFT_STORAGE:'postgres',DATABASE_URL:url.href,ADMIN_READER_TOKEN:reader}});
  const [,base,token]=await new Promise((resolve,reject)=>{
   let output='';
   child.once('exit',()=>reject(Error('Admin startup failed')));
@@ -39,6 +39,10 @@ try{
   });
  });
  const endpoint=base+'/api/admin/payments/settings';
+ for(const suffix of ['export','00000000-0000-4000-8000-000000000000/verify']){
+  const r=await fetch(base+'/api/admin/payments/transactions/'+suffix,{method:'POST',headers:{Authorization:'Bearer '+reader},body:'{}'});
+  assert.equal(r.status,403);
+ }
  for(const [auth,expected] of [['',401],[reader,403]]){
   const response=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+auth},body:'{}'});
   assert.equal(response.status,expected);
@@ -79,6 +83,23 @@ try{
  await page.locator('#manual-settings details').first().locator('summary').click();
  assert.ok(await page.isChecked('[name=bank-enabled]'));
  assert.equal(await page.inputValue('[name=bank-instructions]'),'Use test payments only');
+ const installed=(await pool.query("SELECT to_regclass('public.sandbox_payments') AS table_name")).rows[0].table_name;
+ if(installed&&(await pool.query('SELECT 1 FROM sandbox_payments WHERE provider IS NOT NULL LIMIT 1')).rowCount){
+  await page.locator('#transactions a').first().click();
+  await page.getByText('Payment events',{exact:true}).waitFor();
+  await page.getByText('Back to transactions',{exact:true}).click();
+  const id=await page.locator('#transactions a').first().innerText();
+  await page.fill('#transaction-search input',id);
+  await page.click('#transactions-refresh');
+  await page.waitForFunction(()=>document.querySelectorAll('#transactions tr').length===1);
+  assert.ok(await page.isVisible('#tx-export'));
+  page.once('dialog',dialog=>dialog.accept());
+  const download=page.waitForEvent('download');
+  await page.click('#tx-export');
+  assert.equal((await download).suggestedFilename(),'sandbox-payments.csv');
+  await (await download).delete();
+  console.log('Transaction detail, search and export permission passed');
+ }
  console.log('Manual method changes persisted in the admin');
  console.log('Gateway setup pages, reader denial, sandbox presentation, ordering and rollback passed with synthetic accounts');
 }finally{

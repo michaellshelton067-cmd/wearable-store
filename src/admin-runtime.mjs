@@ -26,7 +26,7 @@ export function adminRole(header,runtime){
 export function canAccess(role,method,path){
  if(role==='editor')return true;
  if(role!=='reader'||path.startsWith('/api/admin/customers'))return false;
- return method==='GET'||(method==='POST'&&path==='/api/admin/contribution');
+ return method==='GET'||(method==='POST'&&['/api/admin/contribution','/api/admin/payments/transactions/search'].includes(path));
 }
 export function isAuthorized(header,token){
  if(typeof header!=='string')return false;

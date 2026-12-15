@@ -34,7 +34,7 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  const path=new URL(req.url,'http://localhost').pathname;
  if(req.method==='GET'&&path==='/healthz'&&runtime.privateMode&&(req.headers.host==='healthcheck.railway.app'||isAllowedRequest(req.headers,host))){try{await stores.ping();return json(res,200,{status:'ready'});}catch{return json(res,503,{status:'unavailable'});}}
  if(!isAllowedRequest(req.headers,host))return json(res,403,{error:'Private access only'});
-const screen=path==='/admin'||/^\/admin\/settings\/payments(?:\/(?:stripe|paypal))?$/.test(path)||/^\/admin\/customers(?:\/(?:new|[a-f0-9-]{36}))?$/.test(path);
+const screen=path==='/admin'||/^\/admin\/payments\/transactions(?:\/[a-f0-9-]{36})?$/.test(path)||/^\/admin\/settings\/payments(?:\/(?:stripe|paypal))?$/.test(path)||/^\/admin\/customers(?:\/(?:new|[a-f0-9-]{36}))?$/.test(path);
 const asset=screen?['index.html','text/html; charset=utf-8']:path==='/customers.js'?['customers.js','text/javascript']:Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
  if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectDraftCatalog(await db.list()));
  if(path==='/api/internal/editorial'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true'){
@@ -46,6 +46,29 @@ const asset=screen?['index.html','text/html; charset=utf-8']:path==='/customers.
  const role=adminRole(req.headers.authorization,runtime);
  if(!role)return json(res,401,{error:'Admin token required'});
  if(!canAccess(role,req.method,path))return json(res,403,{error:'Read-only session'});
+ if(path.startsWith('/api/admin/payments/transactions/')){
+  const tx=stores.transactions,editor=role==='editor';
+  if(!tx)return json(res,503,{error:'PostgreSQL required'});
+  const match=path.match(/^\/api\/admin\/payments\/transactions\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(\/verify)?$/);
+  try{
+   if(req.method==='POST'&&path.endsWith('/transactions/search'))return json(res,200,await tx.list(await body(req),editor));
+   if(req.method==='POST'&&path.endsWith('/transactions/export')){
+    if(!editor||process.env.PAYMENT_EXPORT_ENABLED!=='true')return json(res,403,{error:'Export disabled'});
+    const csv=await tx.exportPage(await body(req));
+    res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="sandbox-payments.csv"'});
+    return res.end(csv);
+   }
+   if(match&&req.method==='GET'&&!match[2]){
+    const detail=await tx.detail(match[1],editor);
+    return detail?json(res,200,detail):json(res,404,{error:'Payment not found'});
+   }
+   if(editor&&match?.[2]&&req.method==='POST')return json(res,200,await tx.verify(match[1]));
+   return json(res,404,{error:'Unknown transaction route'});
+  }catch(error){
+   if(error.message==='Invalid transaction filters')return json(res,422,{error:'Invalid filters'});
+   return json(res,503,{error:'Transaction operation unavailable. Refresh before retrying.'});
+  }
+ }
  if(req.method==='GET'&&path==='/api/admin/payments/transactions'){
   try{return json(res,200,stores.providerReport?await stores.providerReport():null);}
   catch{return json(res,503,{error:'Provider transaction history unavailable'});}

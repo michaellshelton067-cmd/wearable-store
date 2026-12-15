@@ -111,3 +111,14 @@ CREATE TABLE IF NOT EXISTS wearable_draft.manual_choices (
  revision integer NOT NULL REFERENCES wearable_draft.manual_method_versions(revision),
  created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS wearable_draft.payment_operations_log (
+ id bigserial PRIMARY KEY,
+ payment_id uuid,
+ action text NOT NULL CHECK(action IN ('status','export')),
+ outcome text NOT NULL CHECK(outcome IN ('requested','completed','failed')),
+ actor text NOT NULL,
+ record_count integer,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS payment_log_lookup ON wearable_draft.payment_operations_log(payment_id,id);

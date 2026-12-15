@@ -32,6 +32,6 @@ Unverified work includes real sandbox redirects, decline and delayed confirmatio
 
 ## Admin transaction history
 
-The existing admin Payments panel reads the 50 most recently updated provider payments in its PostgreSQL database. Expand the internal payment ID for the last 10 state events. Both authenticated roles can read this projection. It excludes customer references, webhook delivery IDs, gateway IDs and provider secrets. Refresh reads recorded state only. Reconcile a payment through the local operator command to request current provider state.
+The Payments panel searches recorded transactions in 25-row pages. Open an internal payment ID for its full event history. Readers cannot view or search by gateway references. Only editors using managed sandbox credentials can request a current provider check. Refresh reads saved data. PAYMENT_EXPORT_ENABLED defaults off. When enabled an editor can export a confirmed, unchanged result page without gateway references or customer identifiers.
 
 For disposable connected testing, the admin and customer migration must use the same local catalog database for the panel to see payment rows. If using separate databases, use the operator command against the payment database. Never grant the storefront access to admin credentials or the vault key.

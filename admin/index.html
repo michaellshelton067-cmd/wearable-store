@@ -52,11 +52,18 @@
 <button type="button" id="payment-refresh">Refresh connections</button>
 <p id="payment-status" role="status"></p><div id="connections"></div>
 <div id="gateway-options"></div><div id="gateway-versions"></div><div id="manual-settings"></div>
-<h3>Provider test transactions</h3>
-<p>Last recorded state for the 50 most recently updated Stripe and PayPal payments. Expand a payment ID for its latest 10 events.</p>
-<button type="button" id="transactions-refresh">Refresh transactions</button>
+<h3 id="transaction-heading">Provider test transactions</h3>
+<form class="controls" id="transaction-search">
+ <label>Payment ID<input name="query" type="search" maxlength="128" autocomplete="off"></label>
+ <label>Gateway<select name="provider"><option value="">All gateways</option><option value="stripe">Stripe</option><option value="paypal">PayPal</option></select></label>
+ <label>Payment state<select name="state"><option value="">Any state</option><option>pending</option><option>paid</option><option>refunding</option><option>refunded</option></select></label>
+ <button id="transactions-refresh">Search transactions</button>
+</form>
+<p>Editors can also search by exact gateway reference. The list shows the last recorded payment state.</p>
+<div class="controls"><button id="tx-prev" disabled>Previous</button><button id="tx-next" disabled>Next</button><button id="tx-export" hidden>Export page CSV</button></div>
+<div id="tx-detail" hidden></div>
 <p id="transactions-status" role="status"></p>
-<div class="scroll"><table><thead><tr><th>Updated</th><th>Payment ID and history</th><th>Provider</th><th>State</th><th>USD</th></tr></thead><tbody id="transactions"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Updated</th><th>Payment ID</th><th>Provider</th><th>State</th><th>USD</th></tr></thead><tbody id="transactions"></tbody></table></div>
 <h3>Local sandbox ledger</h3>
 <p>Internal test transactions only. Reconciliation compares account balances with recorded captures and refunds.</p>
 <button type="button" id="ledger-refresh">Reconcile ledger</button>

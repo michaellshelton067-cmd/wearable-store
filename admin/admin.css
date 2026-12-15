@@ -27,3 +27,7 @@ button:disabled{opacity:.55;cursor:default}
 #manual-settings input,#manual-settings select{min-width:0;width:100%}
 #manual-settings input[type=checkbox]{width:20px;height:20px}
 #manual-settings button{margin-top:10px}
+#tx-detail{padding:16px;background:#f4f5f2;border-radius:10px;overflow-wrap:anywhere}
+#tx-detail button{margin:8px 0}
+#transaction-search{align-items:end}
+#transactions a{color:#225535}

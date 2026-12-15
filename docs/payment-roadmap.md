@@ -5,8 +5,8 @@ Baseline 891f098. [Requirements](PAYMENT_MODULE_SPEC.md) supersede the general a
 | Phase | Existing evidence | Remaining work |
 |---|---|---|
 | PAY-01 | Admin AES-GCM vault, Stripe account and PayPal app checks, masked rotation, role history | Managed sandbox path implemented locally below. External verification pending. No live credential storage or activation |
-| PAY-02 | Stripe hosted Payment Element, Express Checkout and automatic methods, PayPal redirect | Display order, title, description and express control added. Manual instructions and built-in icons available on existing eligible orders. Need live sandbox eligibility evidence for installments and Pay Later, plus verified manual collection |
-| PAY-03 | Latest 50 payments, 10 events, local lookup command | Filters, paging, detail, order links, lifecycle actions, complete sanitized logs and CSV |
+| PAY-02 | Stripe hosted Payment Element, Express Checkout and automatic methods, PayPal redirect | Display order, title, description and express control added. Manual instructions and built-in icons available on existing eligible orders. Need external sandbox eligibility evidence for installments and Pay Later, plus verified manual collection |
+| PAY-03 | Search, 25-row pages, gateway and status filters, full event details, redacted operations, editor recheck and gated page CSV | Native order references, authorization, capture, void and broader request diagnostics |
 | PAY-04 | Full provider refund command, bounded CI ledger | Provider partial and line refunds, alternate destinations, staff limits, reasons, approvals, credit notes, restocking |
 | PAY-05 | Native Medusa test orders and separate sandbox attempts | Authoritative order binding, native authorization, capture, cancel and refund synchronization, async recheck and reservation idempotency |
 | PAY-06 | Stripe raw signature and freshness, PayPal verification API, delivery uniqueness and state lookup | Admin setup, PayPal freshness, durable failure diagnostics, retry, replay, dead letters and disorder coverage |
@@ -51,3 +51,9 @@ With admin-managed settings enabled, the Installed gateways page offers bank tra
 The private /orders page offers enabled choices only for an owned Medusa order that is pending, not paid and not fulfilled. The API rereads the authenticated Medusa order before saving. A single immutable choice per order prevents simultaneous conflicting selections. This records an unpaid preference only. It does not grant credit, collect cash, replace a Medusa payment session, reserve inventory or authorize shipment. The separate operator receipt and native payment synchronization work remains open.
 
 On the shared disposable database, checkout needs read access to wearable_draft.manual_method_versions and select and insert on wearable_draft.manual_choices. Use the same sandbox and customer gates as PAY-01. Run node --test tests/manual-methods.integration.mjs with GATEWAY_TEST_URL and the browser check above. The connected rehearsal uses scripts/verify-manual-orders.mjs with the existing local connected-suite variables, migrated disposable customer database and built storefront and Medusa. It restores the prior method configuration after the test.
+
+## PAY-03 transaction review
+
+PAY-02 cc4effb passed connected unpaid Medusa order selection, customer isolation and replay. Search at /admin/payments/transactions supports partial internal IDs, exact gateway references for editors only, state and provider. Each ID opens a dedicated URL with its event timeline. Managed editors can request provider status verification. No fulfillment is inferred. Existing checkout attempts lack Medusa order binding. Manual preferences are listed separately from actual transactions.
+
+PAYMENT_EXPORT_ENABLED defaults off. An editor can explicitly confirm a CSV of the current page. A changed page digest rejects the export. Export logs record count and role. Verification diagnostics record attempt and outcome without raw requests, tokens or customer data. Staff-level identity, separate step-up permissions, broader lifecycle logs and native authorization and void actions remain open.
