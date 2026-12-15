@@ -20,7 +20,7 @@ export function medusaCustomerIdentity({baseUrl,publishableKey,fetchImpl=fetch})
  },
  async orders({customerId,accessToken,includeId=false}){
   const url=new URL('/store/orders',base);
-  url.searchParams.set('fields','id,display_id,customer_id,status,fulfillment_status,payment_status');
+  url.searchParams.set('fields','id,display_id,customer_id,status,fulfillment_status,payment_status'+(includeId?',total,currency_code':''));
   url.searchParams.set('limit','50');
   const response=await fetchImpl(url,{...options(),headers:headers(accessToken)});
   if(!response.ok)throw Error('Orders unavailable');
@@ -30,7 +30,7 @@ export function medusaCustomerIdentity({baseUrl,publishableKey,fetchImpl=fetch})
    if(!customerId||order.customer_id!==customerId||!Number.isSafeInteger(order.display_id)||
       ![order.status,order.payment_status,order.fulfillment_status].every(s=>typeof s==='string'&&/^[a-z_]{1,48}$/.test(s)))
     throw Error('Order unavailable');
-   return {...(includeId?{id:order.id}:{}),number:order.display_id,status:order.status,payment:order.payment_status,fulfillment:order.fulfillment_status};
+   return {...(includeId?{id:order.id,total:order.total,currency:order.currency_code}:{}),number:order.display_id,status:order.status,payment:order.payment_status,fulfillment:order.fulfillment_status};
   });
  },
  async verifyCredentials({email,password}){

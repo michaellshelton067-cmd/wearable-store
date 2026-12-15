@@ -233,7 +233,7 @@ async function showTransaction(verify=false){
   const item=await api(txAPI+id+(verify?'/verify':''),verify?{method:'POST',body:'{}'}:{});
   if(request!==detailSequence)return;
   txDetail.replaceChildren(node('h3','Payment '+id),node('p',item.provider+' / USD '+(item.amount/100).toFixed(2)+' / '+item.state));
-  txDetail.append(node('p','No linked Medusa order. Fulfillment status unavailable.'));
+  txDetail.append(node('p',item.order_number?'Medusa order #'+item.order_number+' / '+(item.synced_at?'Capture synchronized':'Capture not synchronized')+' / Fulfillment tracked independently. Local refunds are unavailable for linked orders.':'No linked Medusa order. Fulfillment status unavailable.'));
   for(const key of ['reference','capture','refund'])if(item[key])txDetail.append(node('p',key+' / '+item[key]));
   if(!readOnly){
    const panel=node('div');

@@ -48,3 +48,9 @@ CREATE TABLE IF NOT EXISTS sandbox_refund_audit (
  action text NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS medusa_order_id text;
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS order_number bigint;
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS synced_at timestamptz;
+ALTER TABLE sandbox_payments ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'usd' CHECK(currency='usd');
+CREATE UNIQUE INDEX IF NOT EXISTS sandbox_single_order_attempt ON sandbox_payments(medusa_order_id) WHERE medusa_order_id IS NOT NULL;

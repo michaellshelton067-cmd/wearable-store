@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
-export async function verifyCustomerAccounts({medusaEnv,customerDatabase,manualRevision}){
+export async function verifyCustomerAccounts({medusaEnv,customerDatabase,manualRevision,orderKey}){
  const connection=new URL(customerDatabase);
  if(process.env.CI!=='true'||process.env.STACK_CI_TEST!=='true'||process.env.RAILWAY_ENVIRONMENT_ID||
     connection.hostname!=='127.0.0.1'||connection.username!=='ci'||connection.pathname!=='/wearable_catalog')
@@ -26,6 +26,7 @@ export async function verifyCustomerAccounts({medusaEnv,customerDatabase,manualR
   await fixture('setup');
   server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3181'],{
    cwd:'storefront',stdio:'inherit',env:{...process.env,NODE_ENV:'production',CUSTOMER_AUTH_ENABLED:'true',
+    ...(orderKey?{ORDER_PAYMENT_SANDBOX_ENABLED:'true',PAYMENT_SANDBOX_RUNTIME_KEY:orderKey}:{}),
     ...(manualRevision?{PAYMENT_SETTINGS_SOURCE:'admin',CHECKOUT_SANDBOX_ENABLED:'true',PAYMENTS_SANDBOX_ENABLED:'true'}:{}),
     CUSTOMER_DATABASE_URL:customerDatabase,CUSTOMER_ALLOWED_ORIGIN:origin,MEDUSA_CUSTOMER_URL:'http://127.0.0.1:9000',
     MEDUSA_PUBLISHABLE_KEY:readFileSync(file,'utf8')}
@@ -65,6 +66,18 @@ export async function verifyCustomerAccounts({medusaEnv,customerDatabase,manualR
    const number=ownerPage.match(/Order #(?:<!-- -->)?(\d+)/)?.[1];
    assert.ok(number,'Missing Medusa order number');
    assert.match(ownerPage,/Test transfer/);
+   const open=cookie=>fetch(origin+'/api/checkout/order?order='+number+'&amount=1',{method:'POST',headers:{cookie,origin}});
+   if(orderKey){
+    assert.match(ownerPage,/Open sandbox checkout/);
+    assert.equal((await open(other)).status,403);
+    const one=await open(owner);
+    assert.equal(one.status,200);
+    const offer=await one.json();
+    assert.equal(offer.amount,1000);
+    assert.deepEqual(offer.methods,['stripe']);
+    assert.ok(!JSON.stringify(offer).includes('sk_test_'));
+    console.log('Owned order checkout quoted the server total and denied a different customer');
+   }
    const choose=(cookie,method,source=origin)=>fetch(origin+'/api/checkout/manual?order='+number+'&method='+method+'&revision='+manualRevision,{
     method:'POST',headers:{cookie,origin:source},signal:AbortSignal.timeout(30000)});
    assert.equal((await choose(other,'bank')).status,403);

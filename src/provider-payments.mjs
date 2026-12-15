@@ -79,7 +79,7 @@ export function reconcile(pool,gateway,id,{customerId,capture=false,delivery}={}
 // Operator only. Reserve the entire balance durably before calling either gateway.
 export async function refundPayment(pool,gateway,id){
  await locked(pool,id,async(c,row)=>{
-  check(!row.refund_hold&&!row.refunded_minor);
+  check(!row.medusa_order_id&&!row.refund_hold&&!row.refunded_minor);
   check(['paid','refunding','refunded'].includes(row.state));
   if(row.state==='paid'){
    await c.query('UPDATE sandbox_payments SET refund_started=now() WHERE id=$1',[id]);

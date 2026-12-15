@@ -36,7 +36,7 @@ export function transactionAdmin(pool,env=process.env,fetchImpl=fetch){
   return {...result.rows[0],snapshot,page:input.page||1,canExport:editor&&canExport};
  }
  async function detail(id,editor){
-  const result=await pool.query(`SELECT p.id,p.provider,p.state,p.amount,p.updated_at,p.expires_at,
+  const result=await pool.query(`SELECT p.id,p.provider,p.state,p.amount,p.updated_at,p.expires_at,p.order_number,p.synced_at,
    CASE WHEN $2 THEN p.remote_id END AS reference,
    CASE WHEN $2 THEN p.capture_id END AS capture,
    CASE WHEN $2 THEN p.refund_id END AS refund,

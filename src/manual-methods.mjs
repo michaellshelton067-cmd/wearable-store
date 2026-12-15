@@ -61,6 +61,12 @@ export async function chooseManual(pool,customerId,order,method,revision){
  try{
   await c.query('BEGIN');
   await c.query('SELECT pg_advisory_xact_lock_shared(784211003)');
+  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[order.id]);
+  if((await c.query("SELECT to_regclass('public.sandbox_payments') AS ledger")).rows[0].ledger){
+   const existing=(await c.query('SELECT id,provider FROM sandbox_payments WHERE medusa_order_id=$1 FOR UPDATE',[order.id])).rows[0];
+   if(existing?.provider)throw Error('Online payment in progress');
+   if(existing)await c.query('UPDATE sandbox_payments SET expires_at=now() WHERE id=$1',[existing.id]);
+  }
   const current=await manualSettings(c);
   const choice=current.methods.find(m=>m.id===method&&m.enabled);
   if(!choice||revision!==current.revision)throw Error('Method unavailable');
