@@ -4,9 +4,10 @@ import {linkGraph,facetPage} from '../src/product-links.mjs';
 test('private discovery graph tracks broken relationships, cycles and orphan depth',()=>{
   const check=linkGraph([{id:'a',path:'/a',fields:{category:'Tea',related:'b'}},
     {id:'b',path:'/b',fields:{related:'a,c'}},{id:'d',path:'/d',fields:{}},
-    {id:'e',path:'/e',fields:{category:'Tea'}}]);
+    {id:'e',path:'/e',fields:{category:'Tea',name:'Tea sizes',resources:['Comparison']}}]);
   assert.equal(check('a').cycle,true);
   assert.equal(check('a').suggested[0].id,'e');
+  assert.equal(check('a').resources[0].name,'Comparison / Tea sizes');
   assert.equal(check('b').depth,3);
   assert.deepEqual(check('b').broken,['c']);
   assert.equal(check('d').orphan,true);

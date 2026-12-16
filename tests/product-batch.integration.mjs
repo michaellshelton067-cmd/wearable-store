@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {initializeDraftSchema,transaction} from '../src/postgres-drafts.mjs';
 import {productWorkspace} from '../src/product-workspace.mjs';
+import {publishedProduct} from '../src/product-publication.mjs';
 import {csvRows,csvText} from '../src/product-csv.mjs';
 
 test('1000 mapped CSV edits, preview, export controls and atomic replay',async t=>{
@@ -17,6 +18,14 @@ test('1000 mapped CSV edits, preview, export controls and atomic replay',async t
       SELECT 'prod_batch'||n,'batch-'||n FROM generate_series(1,1000)n`);
     const store=productWorkspace(client,(c,fn)=>fn(c));
     const actor={id:'batch',scope:null,can:g=>g==='seo'};
+    const unknown='/en/products/unregistered-'+randomUUID();
+    const count=async()=>Number((await client.query("SELECT hits FROM wearable_draft.product_route_failure WHERE route='' AND status=404")).rows[0]?.hits||0);
+    const initial=await count();
+    assert.equal(await publishedProduct(client,unknown),null);
+    assert.equal(await count(),initial+1);
+    assert.equal((await client.query('SELECT 1 FROM wearable_draft.product_route_failure WHERE route=$1',[unknown])).rowCount,0);
+    assert.deepEqual((await store.seo({...actor,scope:['prod_batch1']})).failures,[]);
+    assert.ok((await store.seo(actor)).failures.some(r=>r.status===404&&r.path===null));
     const decision={category:'Private category',archived:true,revision:0,operation:randomUUID(),reason:'Retire'};
     await client.query("INSERT INTO wearable_draft.product_proposal(id,fields) VALUES('prod_batch1000',jsonb_build_object('category',$1::text))",[decision.category]);
     const approver={...actor,can:()=>true};

@@ -25,6 +25,17 @@ export async function releasedCommerce(snapshot){
   return values;
 }
 export async function publishedProduct(pool,path){
+  const result=await resolveProduct(pool,path);
+  if(!result||result.gone){
+    // Persist only reserved handles. Arbitrary paths, query strings and request identities stay out of diagnostics.
+    await pool.query(`INSERT INTO wearable_draft.product_route_failure AS f(route,status)
+      VALUES(coalesce((SELECT path FROM wearable_draft.product_route WHERE path=$1),''),$2)
+      ON CONFLICT(route,status) DO UPDATE SET hits=f.hits+1,last_seen=now()`,[path,result?.gone?410:404])
+      .catch(()=>{});
+  }
+  return result;
+}
+async function resolveProduct(pool,path){
   const {rows}=await pool.query(`SELECT r.snapshot,r.activated_at FROM wearable_draft.product_release r
     JOIN wearable_draft.product_proposal p USING(id) WHERE r.state='active' AND p.status<>'archived' ORDER BY r.id`);
   const pages=rows.flatMap(({snapshot})=>snapshot.pages.map(p=>p.path));

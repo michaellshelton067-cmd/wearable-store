@@ -151,3 +151,11 @@ CREATE TABLE IF NOT EXISTS wearable_draft.category_event (
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(name,revision)
 );
+
+CREATE TABLE IF NOT EXISTS wearable_draft.product_route_failure (
+  route text NOT NULL,
+  status smallint NOT NULL CHECK(status IN (404,410)),
+  hits bigint NOT NULL DEFAULT 1,
+  last_seen timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(route,status)
+);

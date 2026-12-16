@@ -332,7 +332,7 @@ export function productEditor({api,node,$,refresh}){
         node('p',row.links.orphan?'Unreachable from a category or collection':'Projected depth '+row.links.depth));
       if(row.links.cycle)links.append(node('p','Circular relationship'));
       for(const broken of row.links.broken)links.append(node('p','Missing target '+broken));
-      for(const [name,items] of [['Related',row.links.related],['Suggested',row.links.suggested]]){
+      for(const [name,items] of [['Related',row.links.related],['Suggested',row.links.suggested],['Approved guides and comparisons',row.links.resources]]){
         links.append(node('h4',name));
         for(const item of items)links.append(target(item.name+' / '+item.path+' / '+item.id,{q:item.id}));
       }

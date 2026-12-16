@@ -36,5 +36,8 @@ export async function seoWorkspace(pool,actor){
     health.warnings+=row.issues.filter(i=>i.severity==='warning').length;
     delete row.checks;
   }
-  return {rows,health,topics:[...topics].map(([topic,ids])=>({topic,ids:[...ids]})),categories:[...categories],sitemap:shards(entries),robots:'User-agent: *\nDisallow: /',observed:null};
+  const failures=actor.can('seo')?(await pool.query(`SELECT nullif(f.route,'') AS path,r.product_id AS id,f.status,f.hits,f.last_seen
+    FROM wearable_draft.product_route_failure f LEFT JOIN wearable_draft.product_route r ON r.path=f.route
+    WHERE $1::text[] IS NULL OR r.product_id=ANY($1) ORDER BY f.last_seen DESC LIMIT 100`,[actor.scope])).rows:[];
+  return {rows,health,failures,topics:[...topics].map(([topic,ids])=>({topic,ids:[...ids]})),categories:[...categories],sitemap:shards(entries),robots:'User-agent: *\nDisallow: /',observed:null};
 }

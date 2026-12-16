@@ -27,7 +27,11 @@ export function linkGraph(products,locale='en'){
     if(!p)return null;
     const links=related(p);
     const view=q=>({id:q.id,name:q.fields.name||q.id,path:q.path});
-    return {depth:depth.get(id)??null,orphan:!depth.has(id),cycle:cycle(id),
+    const context=products.filter(q=>q.id!==id&&q.path&&
+      (q.fields.category&&q.fields.category===p.fields.category||
+        split(q.fields.collections).some(name=>split(p.fields.collections).includes(name))));
+    return {resources:context.flatMap(q=>(q.fields.resources||[]).map(label=>({...view(q),name:label+' / '+q.fields.name}))).slice(0,10),
+      depth:depth.get(id)??null,orphan:!depth.has(id),cycle:cycle(id),
       broken:links.filter(k=>!pages.get(k)?.path),
       related:links.map(k=>pages.get(k)).filter(q=>q?.path).map(view),
       suggested:products.filter(q=>q.id!==id&&q.path&&!links.includes(q.id)&&
@@ -50,6 +54,11 @@ export function facetPage(url,curated){
 
 export async function productLinks(c,row,actor,locale='en'){
   const {rows}=await c.query(`SELECT d.id,r.path,jsonb_build_object('name',d.fields->>'name',
+    'resources',coalesce((SELECT jsonb_agg(section->>'label') FROM wearable_draft.product_release active
+      CROSS JOIN LATERAL jsonb_array_elements(active.snapshot->'pages') page
+      CROSS JOIN LATERAL jsonb_array_elements(page->'sections') section
+      WHERE active.id=d.id AND active.state='active' AND page->>'path'=r.path
+      AND section->>'label' IN ('Sizing','Compatibility','Comparison')), '[]'::jsonb),
     'category',d.fields->>'category','collections',d.fields->>'collections',
     'related',d.fields->'translations'->$1->'content'->>'related') fields
     FROM wearable_draft.product_proposal d LEFT JOIN wearable_draft.product_route r

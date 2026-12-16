@@ -61,6 +61,19 @@ export function seoDashboard({api,node,$,edit,selection}){
     health.textContent+=' / '+stats.blockers+' blockers / '+stats.warnings+' warnings / '+stats.unchecked+
       ' unchecked / '+stats.redirects+' historical routes / '+stats.withdrawn+' archived routes';
     output.prepend(map);
+    const failures=node('details');
+    failures.append(node('summary','Private preview 404 and 410 responses'));
+    for(const item of data.failures){
+      const line=node('p',item.status+' / '+(item.path||'Unregistered paths and facets')+
+        ' / '+item.hits+' requests / last seen '+item.last_seen);
+      const row=data.rows.find(r=>r.id===item.id);
+      if(row){
+        const action=node('button','Review handle');action.onclick=()=>open(row,'slug');line.append(action);
+      }
+      failures.append(line);
+    }
+    if(!data.failures.length)failures.append(node('p','No recorded failures in this view.'));
+    output.prepend(failures);
     const details=node('details');
     details.append(node('summary','Categories, sitemap and robots'),node('pre',JSON.stringify({
       categories:data.categories,sitemap:data.sitemap,robots:data.robots},null,2)));
