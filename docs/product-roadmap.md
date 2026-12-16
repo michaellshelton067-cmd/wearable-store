@@ -50,4 +50,18 @@ Each row is a separate reviewable implementation batch. Complete the prerequisit
 
 Use disposable PostgreSQL and Redis plus the existing local Medusa, Payload and storefront harness. Each batch records a commit, schema changes, local results, outstanding external checks and a rollback procedure in agent-progress.md. Preserve the old read path until the new projection matches on the fixture. Reconcile by stable ID and revision after a timeout. Never infer successful publication from a submitted form.
 
-The first implementation task is PROD-01. Compare src/commerce.mjs, src/catalog-intelligence.mjs, src/postgres-drafts.mjs, src/seo-readiness.mjs, src/product-media.mjs and both provider adapters. Produce a mismatch report before proposing migrations. Keep the current staging services intact and PR 32 open.
+For a fresh installation, start with PROD-01. Compare src/commerce.mjs, src/catalog-intelligence.mjs, src/postgres-drafts.mjs, src/seo-readiness.mjs, src/product-media.mjs and both provider adapters. Produce a mismatch report before proposing migrations. Keep the current staging services intact and PR 32 open.
+
+## Local review checkpoint, 16 December 2026
+
+See the [specification acceptance register](product-acceptance.md), [private operator guide](product-operations.md) and [development log](agent-progress.md). Local work through PROD-26 is recorded on dev/full-stack-integration. Review evidence against the two specifications before any release decision.
+
+| Work | Development commits |
+|---|---|
+| PROD-15 through 17, discovery graph, readiness and import | c93df7a, e69391c, 0cc098b |
+| PROD-18 through 20, activation, private Next rendering and restore | c70172a, f559126, 4f8f744 |
+| PROD-21 through 23, editorial diagnostics, dashboard and inspection | 337882b, 9030bd6, de5a7a2, a87dee4, a333d1b |
+| PROD-24 and 25, optional adapters, templates, editor and provider corrections | 07e8a1a, c9c36a8, c92f3c1, b8394d2, f6813e5 |
+| PROD-26, stock confidence, order history, scheduled worker race and route diagnostics | 64f1728, 80d3219, 1fadf3d |
+
+External acceptance requires independently authorized accounts and reviewed client material. Neither the local verification nor this checkpoint grants permission to publish, enable charges or start hosted workflows.
