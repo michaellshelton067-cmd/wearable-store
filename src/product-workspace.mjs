@@ -1,3 +1,4 @@
+import {readiness} from './product-readiness.mjs';
 import {productLinks} from './product-links.mjs';
 import {productProjection} from './product-schema.mjs';
 import {discovery} from './product-discovery.mjs';
@@ -49,7 +50,7 @@ function validate(actor,input){
 export function productWorkspace(pool,transaction) {
   async function detail(c,id,actor,lock=false) {
     check(!actor.scope || actor.scope.includes(id));
-    const {rows:[row]}=await c.query(`SELECT p.product_id id,p.legacy_key,
+    const {rows:[row]}=await c.query(`SELECT p.product_id id,p.legacy_key,d.updated_at,
       coalesce(d.revision,0) revision,coalesce(d.status,'draft') status,
       coalesce(d.fields,'{}') fields FROM wearable_draft.product_identity p
       LEFT JOIN wearable_draft.product_proposal d ON d.id=p.product_id
@@ -218,14 +219,14 @@ export function productWorkspace(pool,transaction) {
     },
     list:(actor,params)=>searchProducts(pool,actor,params),
     read:async(id,actor)=>{
-      const row=visible(await detail(pool,id,actor),actor);
+      const row=await detail(pool,id,actor);
       row.links=await productLinks(pool,row,actor);
       row.overlap=await metadataChecks(pool,row);
       row.head=renderedMetadata(row.fields);
       row.routes=await routesFor(pool,id);
       row.discovery=discovery(row);
       row.inventory=await observeStock(pool,row).catch(()=>null);
-      if(actor.can('price')){
+      {
         row.pricing=await priceContext(row).catch(()=>null);
         if(row.pricing){
           const {rows}=await pool.query(`SELECT i.variant_id id,coalesce(v.retail_price_cents,v.reference_price_cents) amount
@@ -237,7 +238,9 @@ export function productWorkspace(pool,transaction) {
         }
       }
       row.preview=productProjection(row,row.discovery.pages[0]||{locale:'en',path:null});
-      return row;
+      row.readiness=await readiness(row,actor);
+      if(!actor.can('price'))delete row.pricing;
+      return visible(row,actor);
     },
     save:(id,actor,input)=>transaction(pool,c=>save(c,id,actor,input))
   };

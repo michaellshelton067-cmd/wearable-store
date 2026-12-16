@@ -57,6 +57,7 @@ test('Medusa native drafts are private and retry safe',{timeout:300000},async()=
       }
     }
     assert.equal(compared,48);
+    assert.equal(drift,0,'Run product-parity-ci on the disposable copy first');
     console.log('Native versus private quote discrepancies',drift);
     const input={operation:randomUUID(),reason:'Integration test',revision:0,patch:{
       name:'Loose tea',slug:'loose-tea-'+randomUUID(),topic:'tea',intent:'transactional',cost:123,

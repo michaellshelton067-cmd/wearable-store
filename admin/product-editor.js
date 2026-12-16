@@ -298,6 +298,27 @@ export function productEditor({api,node,$,refresh}){
       });
       nav.append(linkTab);form.append(links);
     }
+    if(id&&row.readiness){
+      const review=node('fieldset');review.hidden=true;
+      review.append(node('legend','Private readiness and feed preview'));
+      for(const report of row.readiness){
+        review.append(node('h4',report.locale+(report.ready?' ? Ready for review':' ? Blocked')));
+        for(const issue of report.issues){
+          const jump=()=>{const c=controls.get(issue.field);
+            if(c){c.select();c.input.focus();return;}
+            (issue.field==='gallery'?mediaTab:issue.field==='prices'?priceTab:issue.field==='inventory'?stockTab:
+              issue.field==='related'?localeTab:matrixTab).click();
+          };
+          review.append(button(issue.owner+' / '+issue.severity+' / '+issue.reason+' / '+issue.remedy,jump));
+        }
+        review.append(node('pre',JSON.stringify({feed:report.feed,sitemap:report.sitemap},null,2)));
+      }
+      const reviewTab=button('Product feeds',()=>{
+        for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==review;
+        for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===reviewTab));
+      });
+      nav.append(reviewTab);form.append(review);
+    }
     function values(){
       const data=Object.fromEntries([...controls].filter(([,c])=>c.input.value.trim()).map(([key,{input}])=>
         [key,input.type==='number'?Number(input.value):input.value.trim()]));

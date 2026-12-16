@@ -215,3 +215,7 @@ After 0990a08. Private Schema tab shares product, group and breadcrumb projectio
 ## 2026-12-16 | PROD-15 collection and link navigation
 
 Base ea12ccf synchronized. Added scoped category, collection and brand navigation, related and suggested links, orphan depth and cycle diagnostics. 128 root tests including 1000 bounded facet URLs passed, four product integrations passed with mobile Edge keyboard activation and HTML breadcrumb anchor check. No migration. Revert code for rollback. Storefront crawlable rendering depends on PROD-19. Hosted runs absent on base.
+
+## 2026-12-16 | PROD-16 readiness, private previews and fixture price parity
+
+After c93df7a. Product feeds tab now reports per-locale issues and owners, feed and private sitemap candidates. No external calls. Ran product-parity-ci.ts with the Medusa update workflow only on the disposable product copy. Native HTTP integration compared 48 admin projections with storefront quote logic and found zero price discrepancies. 129 root tests, four catalog integrations and native draft test passed. No schema changes. Revert code and restore paired fixture copies to roll back. Activation must recheck all gates.
