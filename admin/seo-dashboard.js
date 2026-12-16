@@ -46,6 +46,21 @@ export function seoDashboard({api,node,$,edit,selection}){
       card.append(details);output.append(card);
     }
     health.textContent=count+' products / '+data.categories.length+' categories / '+data.sitemap.length+' private sitemap shards';
+    const map=node('details'),stats=data.health;
+    map.append(node('summary','Keyword mapping / '+data.topics.length+' topics'));
+    for(const {topic,ids} of data.topics){
+      const group=node('section');
+      group.append(node('h4',topic+(ids.length>1?' / possible overlap':'')));
+      for(const id of ids){
+        const row=data.rows.find(item=>item.id===id);
+        const action=node('button',row.name+' / '+id);
+        action.onclick=()=>open(row,'topic');group.append(action);
+      }
+      map.append(group);
+    }
+    health.textContent+=' / '+stats.blockers+' blockers / '+stats.warnings+' warnings / '+stats.unchecked+
+      ' unchecked / '+stats.redirects+' historical routes / '+stats.withdrawn+' archived routes';
+    output.prepend(map);
     const details=node('details');
     details.append(node('summary','Categories, sitemap and robots'),node('pre',JSON.stringify({
       categories:data.categories,sitemap:data.sitemap,robots:data.robots},null,2)));

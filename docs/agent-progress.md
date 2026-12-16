@@ -263,3 +263,7 @@ After 07e8a1a. Added product_presets with actor isolation and optimistic version
 ## 2026-12-16 | PROD-08 gap correction after c9c36a8
 
 Added product_adjustment receipts, absolute count action and native Medusa inventory workflow. Real tea fixture denied unauthorized count, confirmed adjustment, rejected stale count, replayed without another change and restored original stock. Medusa typecheck/build and connected activation and SSR tests passed. This concurrent browser run returned unavailable mobile LCP, desktop 416 ms. Never interpret missing samples as zero. Revert UI and provider code together and preserve counts and receipts. The separate connected legacy suite passed including backup recovery before this correction.
+
+## 2026-12-16 | PROD-22 | Scoped topic map and operational counts
+
+The dashboard now groups normalized primary and secondary topics, links each assignment to the editor and labels overlap as a possibility. It counts blockers, warnings, unchecked products, historical redirects and archived paths within the staff scope. The local authenticated 390 px browser exercised the scoped map, issue filter and editor link as part of the five passing product database suites. No migration or external keyword source. Revert the paired dashboard and response changes together to roll back.

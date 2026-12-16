@@ -16,13 +16,25 @@ export async function seoWorkspace(pool,actor){
     LEFT JOIN wearable_draft.product_release r ON r.id=d.id AND r.state='active'
     LEFT JOIN wearable_draft.product_inspection i ON i.id=r.id AND i.revision=r.revision
     WHERE $1::text[] IS NULL OR p.product_id=ANY($1) ORDER BY p.product_id`,[actor.scope]);
-  const entries=[],categories=new Map();
+  const entries=[],categories=new Map(),topics=new Map();
+  const health={unchecked:0,blockers:0,warnings:0,redirects:0,withdrawn:0};
   for(const row of rows){
+    for(const term of [row.topic,...(row.secondary||'').split(',')]){
+      const key=term?.normalize('NFKC').trim().toLowerCase();
+      if(!key||row.status==='archived')continue;
+      if(!topics.has(key))topics.set(key,new Set());
+      topics.get(key).add(row.id);
+    }
+    if(!row.checked_at)health.unchecked++;
+    if(row.status==='archived')health.withdrawn+=row.routes?.length||0;
+    else health.redirects+=row.routes?.filter(r=>!r.current).length||0;
     if(row.category)categories.set(row.category,1+(categories.get(row.category)||0));
     for(const page of row.pages||[])if(page.intended.index&&page.canonical)
       entries.push({loc:page.canonical,lastmod:row.activated_at});
     row.issues=(row.checks||[]).flatMap(c=>c.issues.map(i=>({...i,locale:c.locale})));
+    health.blockers+=row.issues.filter(i=>i.severity==='blocker').length;
+    health.warnings+=row.issues.filter(i=>i.severity==='warning').length;
     delete row.checks;
   }
-  return {rows,categories:[...categories],sitemap:shards(entries),robots:'User-agent: *\nDisallow: /',observed:null};
+  return {rows,health,topics:[...topics].map(([topic,ids])=>({topic,ids:[...ids]})),categories:[...categories],sitemap:shards(entries),robots:'User-agent: *\nDisallow: /',observed:null};
 }
