@@ -1,3 +1,4 @@
+import {externalReports} from './product-integrations.mjs';
 import {seoWorkspace} from './product-seo.mjs';
 import {releaseService} from './product-release.mjs';
 import {batchService} from './product-batch.mjs';
@@ -216,6 +217,11 @@ export function productWorkspace(pool,transaction) {
   }
   return {
     create,
+    reports:async(id,actor)=>{
+      check(actor.can('seo'));
+      await detail(pool,id,actor);
+      return externalReports(id);
+    },
     seo:actor=>seoWorkspace(pool,actor),
     releases:releaseService(pool,transaction,productWorkspace,check),
     batch:batchService({pool,transaction,check,validate,detail,save,ProductError}),

@@ -251,3 +251,7 @@ After 3ca59f9. Added /admin/seo with scoped issue records, timestamps, category 
 ## 2026-12-16 | PROD-23 local technical inspection
 
 After 9030bd6. scripts/product-inspector.mjs accepts mapped active IDs and fixed loopback origins only. Added product_inspection data and Performance and SEO views. Authenticated Edge verified HTML, robots, metadata, schema, anchors, image dimensions, revision and no-store. Product page lab LCP 280 ms at 390px and 196 ms at 1280px, CLS 0 and executable JS 0 bytes in both, single local run. No field data. Four admin integrations passed. Preserve reports when reverting code.
+
+## 2026-12-16 | PROD-24 optional provider reports
+
+After de5a7a2. Added SEO-scoped Analytics and separate opt-in reads for page performance, inspection, merchant status and field metrics. No migration. 131 root tests and four product integrations passed. Only injected fixture responses exercised the contracts. No external report, submission or merchant account access. Disable by omitting PRODUCT_EXTERNAL_READS or revert code.

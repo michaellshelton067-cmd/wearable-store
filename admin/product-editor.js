@@ -338,6 +338,18 @@ export function productEditor({api,node,$,refresh}){
       });
       nav.append(performanceTab);form.append(performance);
     }
+    if(id){
+      const reports=node('fieldset'),output=node('pre','No authorized performance data loaded. Null means unavailable.');
+      reports.hidden=true;
+      const tab=button('Analytics',()=>{
+        for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==reports;
+        for(const other of nav.children)other.setAttribute('aria-pressed',String(tab===other));
+      });
+      reports.append(node('legend','Search Console, Merchant Center and CrUX'),button('Read configured reports',async()=>{
+        try{output.textContent=JSON.stringify(await api('products/'+id+'/reports'),null,2);}
+        catch(error){output.textContent=error.message;}
+      }),output);nav.append(tab);form.append(reports);
+    }
     function values(){
       const data=Object.fromEntries([...controls].filter(([,c])=>c.input.value.trim()).map(([key,{input}])=>
         [key,input.type==='number'?Number(input.value):input.value.trim()]));

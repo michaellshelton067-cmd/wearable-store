@@ -31,3 +31,9 @@ At the private admin and Next server set PRODUCT_READ_TOKEN to a separate random
 | administrator | All actions within scope, including restoration. Creation requires unrestricted scope |
 
 Use scripts/product-restore-ci.mjs with STACK_CI_TEST=true, PGHOST=127.0.0.1, PGUSER=ci and the disposable database port. Quiesce fixture writers first. The test restores full archives to new random disposable databases, compares data dumps, then removes only those generated recovery databases. PostgreSQL may warn about circular references during checksum generation. The actual restore uses a full archive with constraints.
+
+## Optional read-only data
+
+Leave PRODUCT_EXTERNAL_READS unset for local operation. Only with separate data authorization, enable the value enabled and map explicitly approved external URLs by Medusa ID in PRODUCT_REPORT_TARGETS with url and offer fields. PRODUCT_VERIFIED_HOST must match. Internal URLs are rejected. No private draft URLs are derived or submitted. The Analytics tab requires SEO permission.
+
+The optional transport uses [Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics/query) and [URL Inspection](https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect) with PRODUCT_SEARCH_READ_TOKEN, [CrUX](https://developer.chrome.com/docs/crux/api) with PRODUCT_CRUX_KEY, and [Merchant reporting](https://developers.google.com/merchant/api/reference/rest/reports_v1/accounts.reports/search) with PRODUCT_MERCHANT_ACCOUNT and PRODUCT_MERCHANT_TOKEN. Keep these credentials server-side. Tests inject fixture responses. Missing data stays null. No external account has been verified.

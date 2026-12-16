@@ -69,13 +69,14 @@ const asset=path==='/seo-dashboard.js'?['seo-dashboard.js','text/javascript']:pa
   try{checkPaymentIP(process.env,req.socket.remoteAddress);}
   catch{return json(res,403,{error:'Payment access denied'});}
  }
- const product=/^\/api\/admin\/products\/([A-Za-z0-9_-]{1,96})(\/assets|\/release)?$/.exec(path);
+ const product=/^\/api\/admin\/products\/([A-Za-z0-9_-]{1,96})(\/assets|\/release|\/reports)?$/.exec(path);
  if(product||path==='/api/admin/products'){
   if(!stores.products)return json(res,503,{error:'PostgreSQL required'});
   try{
    const actor=productActor(req.headers['x-product-staff'],role);
    if(product?.[1]==='seo'&&req.method==='GET')return json(res,200,await stores.products.seo(actor));
    if(product?.[1]==='batch'&&req.method==='POST')return json(res,200,await stores.products.batch(actor,await body(req,2100000)));
+   if(product?.[2]==='/reports'&&req.method==='GET')return json(res,200,await stores.products.reports(product[1],actor));
    if(product?.[2]==='/release'&&req.method==='POST')return json(res,200,await stores.products.releases.transition(product[1],actor,await body(req)));
    if(product?.[2]){
     if(req.method!=='POST'||!actor.can('media'))return json(res,403,{error:'Media access required'});
