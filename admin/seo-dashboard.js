@@ -1,0 +1,66 @@
+export function seoDashboard({api,node,$,edit,selection}){
+  const section=$('discoverability'),query=node('input'),severity=node('select'),owner=node('input');
+  const output=node('div'),health=node('p'),refresh=node('button','Refresh checks');
+  let data;
+  for(const option of ['all','blocker','warning','unchecked','archived'])severity.add(new Option(option,option));
+  for(const [name,field] of [['Topic, category, path or product',query],['Severity or state',severity],['Owner',owner]]){
+    const label=node('label',name);label.append(field);section.append(label);field.oninput=draw;
+  }
+  health.setAttribute('role','status');section.append(refresh,health,output);
+  async function open(row,field){
+    try{
+      const detail=await api('products/'+row.id);
+      edit(detail);
+      const control=Array.from($('product-edit').querySelectorAll('[name]')).find(c=>c.name===field);
+      const tab=control?.closest('fieldset')?.querySelector('legend')?.textContent||
+        ({gallery:'Media',prices:'Pricing',variants:'Variants',inventory:'Inventory',related:'Internal links'})[field]||'Product feeds';
+      Array.from($('product-edit').querySelectorAll('nav button')).find(b=>b.textContent===tab)?.click();
+      control?.focus();
+    }catch(error){health.textContent=error.message;}
+  }
+  function draw(){
+    output.replaceChildren();if(!data)return;
+    let count=0;
+    for(const row of data.rows){
+      if(!JSON.stringify([row.name,row.id,row.topic,row.secondary,row.category,row.routes]).toLowerCase().includes(query.value.toLowerCase()))continue;
+      const issues=row.issues.filter(i=>(!owner.value||i.owner===owner.value)&&
+        (!['warning','blocker'].includes(severity.value)||i.severity===severity.value));
+      if((owner.value||['warning','blocker'].includes(severity.value))&&!issues.length||
+        severity.value==='unchecked'&&row.checked_at||severity.value==='archived'&&row.status!=='archived')continue;
+      count++;
+      const card=node('article'),check=node('input'),label=node('label','Select for bulk metadata');
+      check.type='checkbox';check.checked=selection.has(row.id);
+      check.onchange=()=>{if(check.checked)selection.set(row.id,row.revision);else selection.delete(row.id);};
+      label.append(check);
+      const inspect=node('button','Inspect saved revision');inspect.onclick=()=>open(row);
+      card.append(node('h3',row.name+' / r'+row.revision),label,inspect,
+        node('p',[row.category,row.topic,row.secondary].filter(Boolean).join(' / ')||'No topics assigned'),
+        node('p','Checked '+(row.checked_at||'not yet')+' / intended '+(row.indexing||'noindex')+' / observed unknown'));
+      for(const issue of issues){
+        const fix=node('button',issue.locale+' / '+issue.severity+' / '+issue.owner+' / '+issue.reason+' / '+issue.remedy);
+        fix.onclick=()=>open(row,issue.field);card.append(fix);
+      }
+      const details=node('details');
+      details.append(node('summary','Routes, canonical targets and evidence'),node('pre',JSON.stringify({
+        routes:row.routes,pages:row.pages,canonical:row.canonical,issues,acknowledgements:row.acknowledgements},null,2)));
+      card.append(details);output.append(card);
+    }
+    health.textContent=count+' products / '+data.categories.length+' categories / '+data.sitemap.length+' private sitemap shards';
+    const details=node('details');
+    details.append(node('summary','Categories, sitemap and robots'),node('pre',JSON.stringify({
+      categories:data.categories,sitemap:data.sitemap,robots:data.robots},null,2)));
+    output.prepend(details);
+  }
+  let generation=0;
+  async function load(){
+    const key=++generation;
+    try{
+      const result=await api('products/seo');
+      if(key!==generation)return;
+      data=result;draw();
+    }catch(error){health.textContent=error.message;}
+  }
+  refresh.onclick=load;
+  $('product-staff').addEventListener('input',()=>{generation++;data=null;output.replaceChildren();health.textContent='';});
+  return load;
+}

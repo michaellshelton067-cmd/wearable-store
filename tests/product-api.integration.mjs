@@ -91,6 +91,13 @@ test('private products require scoped staff, hide costs and serialize revisions'
         await tab.locator('#product-edit').getByText('Save draft').click();
         await tab.waitForSelector('#product-edit form',{state:'detached'});
         assert.equal((await (await call(0)).json()).fields.description,description);
+        await tab.click('#discover-link');
+        await tab.waitForSelector('#discoverability article');
+        assert.equal(await tab.locator('#discoverability article').count(),1);
+        await tab.locator('#discoverability select').selectOption('blocker');
+        assert.equal(await tab.locator('#discoverability article').count(),1);
+        await tab.locator('#discoverability article button').first().click();
+        await tab.waitForSelector('#product-edit form');
       }finally{await browser.close();}
     }
     assert.equal(rows[0].actor,staff[winner].id);

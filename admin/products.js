@@ -1,3 +1,4 @@
+import {seoDashboard} from '/seo-dashboard.js';
 import {productEditor} from '/product-editor.js';
 export function setupProducts({api,$,node}) {
   const panel=$('products'),form=$('product-query'),body=$('product-rows');
@@ -42,11 +43,16 @@ export function setupProducts({api,$,node}) {
   }
   apply.onclick=()=>run('apply');reset();batch.append(apply,report);
   const edit=productEditor({api,node,$,refresh:show});
+  const dashboard=seoDashboard({api,node,$,edit,selection:selected});
+  $('discover-link').onclick=e=>{e.preventDefault();history.pushState({},'','/admin/seo');show();};
   $('product-new').onclick=()=>edit();
   const money=n=>n===null?'Unknown':'$'+(n/100).toFixed(2);
   async function show() {
     const request=++generation;
-    panel.hidden=location.pathname!=='/admin/products';
+    const seo=location.pathname==='/admin/seo';
+    panel.hidden=!seo&&location.pathname!=='/admin/products';
+    $('discoverability').hidden=!seo;
+    if(seo&&$('product-staff').value)dashboard();
     if(panel.hidden)return;
     const params=new URLSearchParams(location.search);
     for(const field of form.elements)if(field.name)field.value=params.get(field.name)||'';

@@ -40,3 +40,8 @@ button:disabled{opacity:.55;cursor:default}
 .product-layout label,.product-layout section button{display:block;width:100%;margin-block:.75rem;text-align:left;white-space:normal}
 .product-layout fieldset{min-width:0}
 @media(max-width:740px){.product-layout{grid-template-columns:minmax(0,1fr)}.product-layout section{position:static}}
+#discoverability article{padding:1rem;border-block-start:1px solid #a7b5af;margin:1rem auto}
+#discoverability button,#products button{margin:.3rem;white-space:normal;max-width:100%;overflow-wrap:anywhere}
+#products pre,#products details{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+#products article,#products fieldset{min-width:0}
+#products input[type=checkbox]{width:auto}

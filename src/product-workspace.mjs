@@ -1,3 +1,4 @@
+import {seoWorkspace} from './product-seo.mjs';
 import {releaseService} from './product-release.mjs';
 import {batchService} from './product-batch.mjs';
 import {readiness} from './product-readiness.mjs';
@@ -215,6 +216,7 @@ export function productWorkspace(pool,transaction) {
   }
   return {
     create,
+    seo:actor=>seoWorkspace(pool,actor),
     releases:releaseService(pool,transaction,productWorkspace,check),
     batch:batchService({pool,transaction,check,validate,detail,save,ProductError}),
     assets:async(id,actor,input)=>{

@@ -243,3 +243,7 @@ After 4f8f744. Advisory length, topic relevance, repetition, compatibility and a
 ## 2026-12-16 | Dependency follow-up after 337882b
 
 Scoped the nested Rushstack semver override to the existing 7.8.6 version. Retained unrelated platform lock entries. npm ci --dry-run and Medusa build passed, Medusa production audit now reports zero. No schema or provider state changes. Revert package and lockfile together to undo.
+
+## 2026-12-16 | PROD-22 SEO and Discoverability
+
+After 3ca59f9. Added /admin/seo with scoped issue records, timestamps, category and topic review, intended versus observed status, evidence, field actions, selection for bulk metadata, route history and private sitemap and robots views. Four PostgreSQL and admin integrations passed including mobile dashboard filter and revision navigation. Revert code to remove this view, no migration. Field data and submissions remain disabled.
