@@ -1,3 +1,4 @@
+import {privateProductRequest} from './src/product-publication.mjs';
 import {productActor,ProductError} from './src/product-workspace.mjs';
 import {checkPaymentIP} from './src/payment-staff.mjs';
 import {CustomerError} from './src/admin-customers.mjs';
@@ -53,6 +54,13 @@ const asset=path==='/product-metadata.mjs'?['product-metadata.mjs','text/javascr
    editorial.list(),editorial.media.latest(),readPayloadEditorial({timeout:1500}).catch(()=>[])
   ]);
   return json(res,200,projectEditorial(pages,media,cms));
+ }
+ if(path==='/api/internal/product-preview'&&req.method==='GET'){
+  if(!stores.published||!privateProductRequest(req.headers))return json(res,401,{error:'Private access required'});
+  try{
+   const result=await stores.published(new URL(req.url,'http://localhost').searchParams.get('path')||'');
+   return json(res,result?200:404,result||{error:'Unavailable'});
+  }catch{return json(res,503,{error:'Private preview unavailable'});}
  }
  const role=adminRole(req.headers.authorization,runtime);
  if(!role)return json(res,401,{error:'Admin token required'});

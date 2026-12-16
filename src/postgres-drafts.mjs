@@ -1,3 +1,4 @@
+import {publishedProduct} from './product-publication.mjs';
 import {productWorkspace} from './product-workspace.mjs';
 import {staffGuard} from './payment-staff.mjs';
 import {paymentOperations} from './payment-operations.mjs';
@@ -84,5 +85,5 @@ export async function openPostgresDrafts(connectionString){
  if(typeof connectionString!=='string'||!/^postgres(?:ql)?:\/\//.test(connectionString))throw Error('A PostgreSQL connection URL is required');
  const {Pool}=await import('pg');const pool=new Pool({connectionString,max:5,connectionTimeoutMillis:5000,statement_timeout:10000,idleTimeoutMillis:30000});
  pool.on('error',()=>console.error('PostgreSQL idle connection error'));
- try{await initializeDraftSchema(pool);return {...postgresDraftStores(pool),products:productWorkspace(pool,transaction),guard:staffGuard(pool),operations:paymentOperations(pool,transaction),manual:{overview:()=>manualOverview(pool),save:input=>transaction(pool,c=>saveManual(c,input))},customers:customerStore(pool,transaction),payments:paymentAdmin(pool,transaction),sandboxReport:()=>sandboxReport(pool),providerReport:()=>providerReport(pool),refunds:refundAdmin(pool,transaction),transactions:transactionAdmin(pool),ping:()=>pool.query('SELECT 1'),close:()=>pool.end()};}catch(e){await pool.end();throw e;}
+ try{await initializeDraftSchema(pool);return {...postgresDraftStores(pool),products:productWorkspace(pool,transaction),published:path=>publishedProduct(pool,path),guard:staffGuard(pool),operations:paymentOperations(pool,transaction),manual:{overview:()=>manualOverview(pool),save:input=>transaction(pool,c=>saveManual(c,input))},customers:customerStore(pool,transaction),payments:paymentAdmin(pool,transaction),sandboxReport:()=>sandboxReport(pool),providerReport:()=>providerReport(pool),refunds:refundAdmin(pool,transaction),transactions:transactionAdmin(pool),ping:()=>pool.query('SELECT 1'),close:()=>pool.end()};}catch(e){await pool.end();throw e;}
 }

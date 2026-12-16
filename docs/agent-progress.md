@@ -227,3 +227,7 @@ After e69391c. Added product_batch replay receipts, API, selected-row changes, m
 ## 2026-12-16 | PROD-18 private activation and reconciliation
 
 After 0cc098b. Added product_release queue, scheduled private review, independent approval, retries, editorial restore and History controls. Medusa workflow updates title and private revision on a draft without publishing, Payload stores the approved content and gallery. Prior projection retained until both confirm. Real provider builds, 129 root tests, four admin integrations and interrupted activation test passed. Dropped the HTTP acknowledgement after Payload committed, reopened the store, reconciled and replayed. One Payload identity, one active projection and two attempts observed. See product-operations.md for recovery. Native price and stock changes remain independent of editorial restore.
+
+## 2026-12-16 | PROD-19 authenticated Next.js rendering
+
+After c70172a. Added private no-store product and collection routes. Provider failures return 503, missing pages 404, withdrawn pages 410. Native tea family seeded on disposable copy using product-family-ci.ts with Weight options and separate price and stock. Verified real Next HTML in Edge at 390 and 1280 pixels, private authentication, noindex, one-hop redirect, matching revision, metadata, canonical, schema, image, keyboard navigation, USD 399 ring and USD 8 and 12 tea variants. Root 129 and storefront 25 passed. Revert route code to remove the preview, no schema changes. No public publication or external acceptance.

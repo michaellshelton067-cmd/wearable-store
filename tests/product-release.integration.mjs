@@ -87,6 +87,27 @@ test('private revision survives a lost Payload acknowledgement and activates onc
     const product=(await med.query('SELECT metadata,status FROM product WHERE id=$1',[id])).rows[0];
     assert.equal(product.status,'draft');assert.equal(product.metadata.private_operation,input.operation);
     assert.equal(JSON.stringify(rows[0].snapshot).includes('rights'),false);
+    if(process.env.PRODUCT_SSR==='true'){
+      const tea=(await store.list(actor,new URLSearchParams({q:'LEAF-50g'}))).rows[0];
+      if(tea){
+        const draft=await store.read(tea.id,actor);
+        const {rows:matrix}=await pool.query('SELECT variant_id AS id,sku FROM wearable_draft.variant_identity WHERE product_id=$1',[tea.id]);
+        const media=await store.assets(tea.id,actor,{action:'upload',filename:'tea.png',rights:'Generated test swatch',bytes:bytes.toString('base64')});
+        await store.assets(tea.id,approver,{action:'approve',asset:media.asset});
+        const next=await store.save(tea.id,actor,{revision:draft.revision,reason:'Second family',operation:randomUUID(),patch:{
+          name:'Mountain tea',slug:'mountain-tea',category:'Tea',collections:'Tea',summary:'Loose leaf tea by weight',
+          description:'Sample '+randomUUID(),topic:'tea',intent:'transactional',
+          variants:matrix.map(v=>({...v,options:{Weight:v.sku.slice(5)}})),
+          gallery:[{asset:media.asset,role:'primary',alt:'Dark colour sample'}]}});
+        const submission={operation:randomUUID(),action:'submit',reason:'Second family',revision:next.revision};
+        const report=await store.read(tea.id,actor);
+        assert.deepEqual(report.readiness[0].issues.filter(i=>i.severity==='blocker'),[]);
+        await store.releases.transition(tea.id,actor,submission);
+        assert.equal((await store.releases.transition(tea.id,approver,{...submission,action:'approve'})).state,'active');
+      }
+      const {verifyRender}=await import('./product-render.mjs');
+      await verifyRender(start,db,rows[0].snapshot);
+    }
   }finally{
     for(const child of children.reverse())child.kill();
     await Promise.all([stores.close(),med.end(),cms.end(),pool.end()]);
