@@ -3,6 +3,44 @@ export function setupProducts({api,$,node}) {
   const panel=$('products'),form=$('product-query'),body=$('product-rows');
   const previous=$('product-previous'),next=$('product-next'),summary=$('product-summary');
   let generation=0;
+  const selected=new Map();
+  const batch=node('details'),csv=node('textarea'),mapping=node('input'),field=node('select'),value=node('input');
+  const reason=node('input'),file=node('input'),report=node('pre'),apply=node('button','Apply preview');
+  batch.append(node('summary','Bulk edit, CSV import and export'));
+  panel.querySelector('#product-query').after(batch);
+  file.type='file';file.accept='.csv';
+  for(const key of ['title','meta','topic','summary','category','brand','collections','description','vendor','socialTitle'])
+    field.add(new Option(key,key));
+  for(const [name,input] of [['CSV file',file],['CSV rows including id and revision',csv],['Map columns (source=target,...)',mapping],
+    ['Selected field',field],['New value',value],['Batch reason',reason]]){
+    const label=node('label',name);label.append(input);batch.append(label);
+  }
+  let preview=null;
+  function reset(){apply.disabled=true;preview=null;report.textContent='';}
+  file.onchange=async()=>{reset();if(file.files[0])csv.value=await file.files[0].text();};
+  batch.oninput=reset;
+  async function run(action){
+    const rows=Array.from(selected,([id,revision])=>({id,revision,patch:{[field.value]:value.value}}));
+    const input=action==='apply'?preview:{operation:crypto.randomUUID(),reason:reason.value,
+      ...(csv.value&&action!=='export'?{csv:csv.value,mapping:Object.fromEntries(mapping.value.split(',').filter(Boolean).map(s=>s.split('=')))}:{rows})};
+    if(!input)return;
+    try{
+      const result=await api('products/batch',{method:'POST',body:JSON.stringify({...input,action})});
+      if(result.csv){
+        const a=node('a');a.href=URL.createObjectURL(new Blob([result.csv],{type:'text/csv'}));a.download='product-export.csv';a.click();
+        URL.revokeObjectURL(a.href);return;
+      }
+      reset();
+      if(result.diff?.length){preview=input;apply.disabled=false;}
+      if(result.applied){selected.clear();await show();}
+      report.textContent=JSON.stringify(result,null,2);
+    }catch(error){report.textContent=error.message;}
+  }
+  for(const action of ['preview','export']){
+    const control=node('button',action==='preview'?'Preview changes':'Export selected');
+    control.onclick=()=>run(action);batch.append(control);
+  }
+  apply.onclick=()=>run('apply');reset();batch.append(apply,report);
   const edit=productEditor({api,node,$,refresh:show});
   $('product-new').onclick=()=>edit();
   const money=n=>n===null?'Unknown':'$'+(n/100).toFixed(2);
@@ -32,6 +70,10 @@ export function setupProducts({api,$,node}) {
         for(const [key,value] of Object.entries({cx:18,cy:18,r:12,stroke:row.swatch||'currentColor','stroke-width':5,fill:'none'}))ring.setAttribute(key,value);
         icon.append(ring);
         if(row.swatch)title.append(icon);
+        const mark=node('input');mark.type='checkbox';mark.checked=selected.has(row.id);
+        mark.setAttribute('aria-label','Select '+row.id);
+        mark.onchange=()=>{reset();if(mark.checked)selected.set(row.id,row.revision);else selected.delete(row.id);};
+        title.append(mark);
         title.append(node('strong',row.name),node('br'),node('small',row.id));
         for(const action of ['Edit','Duplicate']){
           const control=node('button',action);
@@ -63,7 +105,7 @@ export function setupProducts({api,$,node}) {
   }
   form.onsubmit=e=>{e.preventDefault();navigate(1);};
   $('products-link').onclick=e=>{e.preventDefault();history.pushState({},'','/admin/products');show();};
-  $('product-staff').addEventListener('input',()=>{generation++;body.replaceChildren();summary.textContent='';});
+  $('product-staff').addEventListener('input',()=>{generation++;reset();selected.clear();csv.value='';body.replaceChildren();summary.textContent='';});
   addEventListener('popstate',show);
   show();
 }

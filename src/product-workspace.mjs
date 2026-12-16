@@ -1,3 +1,4 @@
+import {batchService} from './product-batch.mjs';
 import {readiness} from './product-readiness.mjs';
 import {productLinks} from './product-links.mjs';
 import {productProjection} from './product-schema.mjs';
@@ -210,6 +211,7 @@ export function productWorkspace(pool,transaction) {
   }
   return {
     create,
+    batch:batchService({pool,transaction,check,validate,detail,save,ProductError}),
     assets:async(id,actor,input)=>{
       check(actor.can('media'));
       const row=await detail(pool,id,actor);

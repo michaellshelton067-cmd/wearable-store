@@ -57,6 +57,7 @@ const asset=path==='/product-metadata.mjs'?['product-metadata.mjs','text/javascr
   if(!stores.products)return json(res,503,{error:'PostgreSQL required'});
   try{
    const actor=productActor(req.headers['x-product-staff'],role);
+   if(product?.[1]==='batch'&&req.method==='POST')return json(res,200,await stores.products.batch(actor,await body(req,2100000)));
    if(product?.[2]){
     if(req.method!=='POST'||!actor.can('media'))return json(res,403,{error:'Media access required'});
     return json(res,200,await stores.products.assets(product[1],actor,await body(req,2900000)));

@@ -56,3 +56,10 @@ CREATE TABLE IF NOT EXISTS wearable_draft.product_route_event (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(operation,locale)
 );
+CREATE TABLE IF NOT EXISTS wearable_draft.product_batch (
+  operation uuid PRIMARY KEY,
+  actor text NOT NULL,
+  digest text NOT NULL,
+  result jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

@@ -219,3 +219,7 @@ Base ea12ccf synchronized. Added scoped category, collection and brand navigatio
 ## 2026-12-16 | PROD-16 readiness, private previews and fixture price parity
 
 After c93df7a. Product feeds tab now reports per-locale issues and owners, feed and private sitemap candidates. No external calls. Ran product-parity-ci.ts with the Medusa update workflow only on the disposable product copy. Native HTTP integration compared 48 admin projections with storefront quote logic and found zero price discrepancies. 129 root tests, four catalog integrations and native draft test passed. No schema changes. Revert code and restore paired fixture copies to roll back. Activation must recheck all gates.
+
+## 2026-12-16 | PROD-17 bounded batch editing
+
+After e69391c. Added product_batch replay receipts, API, selected-row changes, mapped CSV import for existing IDs, field diffs and restricted CSV export. 1000 mapped updates ran in 5342 ms inside a disposable transaction. Replayed without extra history. Stale revision, unsafe cell, duplicate identity, and denied export tested. Root 129 and four admin integrations passed. Revert code and preserve batch receipts for recovery. New product creation remains the separate native workflow.
