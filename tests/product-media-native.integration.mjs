@@ -54,6 +54,9 @@ test('Payload originals and rights stay private through assignment, replacement 
       await assets({action:'approve',asset},reviewer);
       const result=await assign(asset,revision+i);
       assert.equal(result.fields.gallery[0].asset,asset);
+      const reader={id:'reader',can:g=>g==='read',scope:[id]};
+      assert.deepEqual(await stores.products.cover(id,reader),review);
+      await assert.rejects(stores.products.cover(id,{...reader,scope:[]}),/access/);
       const {rows:[{record}]}=await client.query('SELECT record FROM product_records WHERE identity=$1',[asset]);
       assert.equal(Object.keys(record.files).length,4);
       for(const file of Object.values(record.files)){

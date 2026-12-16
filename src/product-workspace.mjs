@@ -269,6 +269,16 @@ export function productWorkspace(pool,transaction) {
     seo:actor=>seoWorkspace(pool,actor),
     releases:releaseService(pool,transaction,productWorkspace,check),
     batch:batchService({pool,transaction,check,validate,detail,save,ProductError}),
+    cover:async(id,actor)=>{
+      check(actor.can('read'));
+      const row=await detail(pool,id,actor);
+      const primary=row.fields.gallery?.find(v=>v.role==='primary');
+      check(row.status!=='archived'&&primary,404,'No cover');
+      const source=await assetRequest(id,actor,{action:'derivative',asset:primary.asset}).catch(()=>null);
+      const key=Object.keys(source?.files||{}).filter(k=>k.endsWith('.webp')).sort((a,b)=>parseInt(a)-parseInt(b))[0];
+      check(key,404,'Cover unavailable');
+      return {thumbnail:source.files[key]};
+    },
     assets:async(id,actor,input)=>{
       check(actor.can('media'));
       const row=await detail(pool,id,actor);

@@ -63,7 +63,21 @@ export function setupProducts({api,$,node}) {
   view.append(...columns.map(c=>c.label));form.before(view);
   $('product-new').onclick=()=>edit();
   const money=n=>n===null?'Unknown':'$'+(n/100).toFixed(2);
+  const covers=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(!isIntersecting)continue;
+      covers.unobserve(target);
+      if(!target.isConnected)continue;
+      api('products/'+target.dataset.id+'/cover').then(async({thumbnail})=>{
+        const image=await createImageBitmap(new Blob([Uint8Array.from(atob(thumbnail),c=>c.charCodeAt(0))],{type:'image/webp'}));
+        target.getContext('2d').drawImage(image,0,0,36,36);image.close();
+        target.hidden=false;
+        target.nextElementSibling?.matches('svg')&&target.nextElementSibling.remove();
+      }).catch(()=>target.remove());
+    }
+  });
   async function show() {
+    covers.disconnect();
     const request=++generation;
     const seo=location.pathname==='/admin/seo';
     panel.hidden=!seo&&location.pathname!=='/admin/products';
@@ -92,6 +106,11 @@ export function setupProducts({api,$,node}) {
         for(const [key,value] of Object.entries({cx:18,cy:18,r:12,stroke:row.swatch||'currentColor','stroke-width':5,fill:'none'}))ring.setAttribute(key,value);
         icon.append(ring);
         if(row.swatch)title.append(icon);
+        if(row.has_cover&&row.status!=='archived'){
+          const cover=node('canvas');cover.setAttribute('aria-hidden','true');
+          cover.width=cover.height=36;cover.dataset.id=row.id;
+          title.prepend(cover);covers.observe(cover);
+        }
         const mark=node('input');mark.type='checkbox';mark.checked=selected.has(row.id);
         mark.setAttribute('aria-label','Select '+row.id);
         mark.onchange=()=>{reset();if(mark.checked)selected.set(row.id,row.revision);else selected.delete(row.id);};
@@ -128,7 +147,7 @@ export function setupProducts({api,$,node}) {
   }
   form.onsubmit=e=>{e.preventDefault();navigate(1);};
   $('products-link').onclick=e=>{e.preventDefault();history.pushState({},'','/admin/products');show();};
-  $('product-staff').addEventListener('input',()=>{generation++;reset();selected.clear();csv.value='';body.replaceChildren();summary.textContent='';});
+  $('product-staff').addEventListener('input',()=>{generation++;covers.disconnect();reset();selected.clear();csv.value='';body.replaceChildren();summary.textContent='';});
   addEventListener('popstate',show);
   show();
 }

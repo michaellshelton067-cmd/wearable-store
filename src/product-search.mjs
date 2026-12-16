@@ -21,6 +21,7 @@ export async function searchProducts(pool,actor,params) {
           CASE WHEN coalesce(d.fields->>'intent','')='' THEN 'Missing intent' END
         ],NULL) issues,
         d.updated_at,checks.summary AS readiness,
+        jsonb_path_exists(d.fields,'$.gallery[*] ? (@.role == "primary")') AS has_cover,
         CASE WHEN checks.checked_at>now()-interval '5 minutes' THEN coalesce(checks.summary->>'stock','unknown') ELSE 'unknown' END stock
       FROM wearable_draft.product_identity p
       LEFT JOIN wearable_draft.product_proposal d ON d.id=p.product_id
