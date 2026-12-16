@@ -1,3 +1,4 @@
+import {presetPanel} from '/product-presets.js';
 import {seoDashboard} from '/seo-dashboard.js';
 import {productEditor} from '/product-editor.js';
 export function setupProducts({api,$,node}) {
@@ -45,6 +46,21 @@ export function setupProducts({api,$,node}) {
   const edit=productEditor({api,node,$,refresh:show});
   const dashboard=seoDashboard({api,node,$,edit,selection:selected});
   $('discover-link').onclick=e=>{e.preventDefault();history.pushState({},'','/admin/seo');show();};
+  const columns=Array.from(panel.querySelectorAll('thead th')).slice(1).map((header,i)=>{
+    const toggle=node('input');toggle.type='checkbox';toggle.checked=true;
+    toggle.onchange=applyColumns;
+    const label=node('label',header.textContent);label.append(toggle);return {toggle,label,index:i+1};
+  });
+  function applyColumns(){
+    for(const {toggle,index} of columns)for(const row of body.closest('table').rows)
+      if(row.cells[index])row.cells[index].hidden=!toggle.checked;
+  }
+  const view=presetPanel({api,node,kind:'view',read:()=>({query:new URLSearchParams(new FormData(form)).toString(),
+    hidden:columns.filter(c=>!c.toggle.checked).map(c=>c.index)}),apply:settings=>{
+    for(const c of columns)c.toggle.checked=!settings.hidden.includes(c.index);
+    history.pushState({},'','/admin/products?'+settings.query);show();
+  }});
+  view.append(...columns.map(c=>c.label));form.before(view);
   $('product-new').onclick=()=>edit();
   const money=n=>n===null?'Unknown':'$'+(n/100).toFixed(2);
   async function show() {
@@ -96,6 +112,7 @@ export function setupProducts({api,$,node}) {
           node('td',row.stock),node('td',row.issues.join(', ')||'No missing fields'));
         body.append(tr);
       }
+      applyColumns();
       summary.textContent=result.total+' matches · page '+result.page;
       previous.disabled=result.page<=1;
       next.disabled=result.page*result.limit>=result.total;

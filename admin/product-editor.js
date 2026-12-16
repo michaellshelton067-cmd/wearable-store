@@ -1,3 +1,4 @@
+import {presetPanel} from '/product-presets.js';
 import {resolveMetadata,searchPreview} from '/product-metadata.mjs';
 import {groups,inspect,localizedFields,choices} from './product-rules.mjs';
 
@@ -442,6 +443,18 @@ export function productEditor({api,node,$,refresh}){
       nav.append(historyTab);form.append(history);
     }
     const main=node('div');
+    const reusable=['category','type','collections','tags','shipping','brand','vendor','attributes','compatibility','sizing','returns','delivery','intent'];
+    main.append(presetPanel({api,node,kind:'template',
+      read:()=>Object.fromEntries(Object.entries(values()).filter(([key])=>reusable.includes(key))),
+      apply:settings=>{
+        for(const [key,value] of Object.entries(settings))if(reusable.includes(key))controls.get(key).input.value=value;
+        form.oninput();
+      }}));
+    const previewPage=id&&row.discovery?.pages?.find(p=>p.canonical);
+    if(previewPage){
+      const link=node('a','Preview approved private page');link.href=previewPage.canonical;link.target='_blank';link.rel='noopener noreferrer';
+      main.append(link);
+    }
     if(id)main.append(button('Archive',()=>{if(confirm('Archive this proposal?'))submit(true);}));
     main.append(button('Close',()=>close()),status,form);
     const layout=node('div',undefined,'product-layout');layout.append(main,inspector);

@@ -255,3 +255,7 @@ After 9030bd6. scripts/product-inspector.mjs accepts mapped active IDs and fixed
 ## 2026-12-16 | PROD-24 optional provider reports
 
 After de5a7a2. Added SEO-scoped Analytics and separate opt-in reads for page performance, inspection, merchant status and field metrics. No migration. 131 root tests and four product integrations passed. Only injected fixture responses exercised the contracts. No external report, submission or merchant account access. Disable by omitting PRODUCT_EXTERNAL_READS or revert code.
+
+## 2026-12-16 | PROD-25 templates, filters and saved views
+
+After 07e8a1a. Added product_presets with actor isolation and optimistic versioning plus check summaries. Template allowlist excludes prices and identifiers. Added column selection, saved filters, readiness, inventory confidence and stale content queries. Native observed stock confidence expires after five minutes. Root 131 and four admin integrations passed, including stale template conflict, scope, 500-row pagination and mobile operations. Keep preset history when reverting code. Final specification audit and consolidated run follow.

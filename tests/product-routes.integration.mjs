@@ -15,6 +15,12 @@ test('handle race, reserved names, forward-only redirect lookup and restoration'
     const store=productWorkspace(pool,transaction);
     const {rows}=await pool.query(`SELECT product_id FROM wearable_draft.product_identity
       WHERE legacy_key IN ('gold','silver') ORDER BY legacy_key`);
+    const preset={name:'Tea '+randomUUID(),kind:'template',settings:{category:'Tea',type:'Loose leaf'},version:0};
+    assert.equal((await store.presets(actor,preset)).version,1);
+    await assert.rejects(store.presets(actor,preset),/changed/);
+    assert.equal((await store.presets(actor,{...preset,version:1})).version,2);
+    await assert.rejects(store.presets(actor,{...preset,settings:{cost:100}}),/reusable/);
+    assert.ok(!(await store.presets({...actor,id:'other'})).some(p=>p.name===preset.name));
     const products=await Promise.all(rows.map(r=>store.read(r.product_id,actor)));
     const save=(p,slug)=>store.save(p.id,actor,{revision:p.revision,reason:'URL acceptance',patch:{slug},operation:randomUUID()});
     const first='tea-'+randomUUID(),second='second-'+randomUUID();

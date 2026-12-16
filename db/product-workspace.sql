@@ -106,3 +106,13 @@ CREATE TABLE IF NOT EXISTS wearable_draft.product_inspection (
   PRIMARY KEY(id,revision),
   FOREIGN KEY(id,revision) REFERENCES wearable_draft.product_release(id,revision)
 );
+CREATE TABLE IF NOT EXISTS wearable_draft.product_presets (
+  actor text NOT NULL,
+  name text NOT NULL,
+  kind text NOT NULL CHECK(kind IN ('template','view')),
+  version integer NOT NULL,
+  settings jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(actor,kind,name,version)
+);
+ALTER TABLE wearable_draft.product_checks ADD COLUMN IF NOT EXISTS summary jsonb;

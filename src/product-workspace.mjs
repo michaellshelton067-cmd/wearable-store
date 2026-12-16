@@ -1,3 +1,4 @@
+import {presets} from './product-presets.mjs';
 import {externalReports} from './product-integrations.mjs';
 import {seoWorkspace} from './product-seo.mjs';
 import {releaseService} from './product-release.mjs';
@@ -217,6 +218,7 @@ export function productWorkspace(pool,transaction) {
   }
   return {
     create,
+    presets:presets({pool,transaction,check,validate}),
     reports:async(id,actor)=>{
       check(actor.can('seo'));
       await detail(pool,id,actor);
@@ -258,9 +260,14 @@ export function productWorkspace(pool,transaction) {
       }
       row.preview=productProjection(row,row.discovery.pages[0]||{locale:'en',path:null});
       row.readiness=await readiness(row,actor);
-      await pool.query(`INSERT INTO wearable_draft.product_checks(id,revision,checks)
-        VALUES($1,$2,$3) ON CONFLICT(id,revision) DO UPDATE SET checks=excluded.checks,checked_at=now()`,
-        [id,row.revision,JSON.stringify(row.readiness.map(({locale,issues})=>({locale,issues})))]);
+      const current=row.readiness[0];
+      const amounts=current.feed.map(v=>v.amount).filter(Number.isSafeInteger);
+      const summary={stock:current.feed.length&&current.feed.every(v=>Number.isSafeInteger(v.available))?'verified':'unknown',
+        ready:current.ready,schema:!current.issues.some(i=>i.reason.includes('schema')),
+        orphan:row.links?.orphan??true,low:amounts.length?Math.min(...amounts):null,high:amounts.length?Math.max(...amounts):null};
+      await pool.query(`INSERT INTO wearable_draft.product_checks(id,revision,checks,summary)
+        VALUES($1,$2,$3,$4) ON CONFLICT(id,revision) DO UPDATE SET checks=excluded.checks,summary=excluded.summary,checked_at=now()`,
+        [id,row.revision,JSON.stringify(row.readiness.map(({locale,issues})=>({locale,issues}))),summary]);
       if(!actor.can('price'))delete row.pricing;
       return visible(row,actor);
     },
