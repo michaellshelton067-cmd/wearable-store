@@ -17,7 +17,7 @@ test('private products require scoped staff, hide costs and serialize revisions'
     digest:createHash('sha256').update(token).digest('hex'),
     grants:['read','content',...(i===2?['price']:[])]}));
   const server=spawn(process.execPath,['admin-server.mjs'],{env:{...process.env,ADMIN_MODE:'local',
-    ADMIN_PORT:'0',ADMIN_READER_TOKEN:reader,PRODUCT_STAFF:JSON.stringify(staff),DRAFT_STORAGE:'postgres',
+    MEDUSA_INTERNAL_URL:'',MEDUSA_INTERNAL_READ_TOKEN:'',ADMIN_PORT:'0',ADMIN_READER_TOKEN:reader,PRODUCT_STAFF:JSON.stringify(staff),DRAFT_STORAGE:'postgres',
     DATABASE_URL:'postgres://ci@127.0.0.1:'+process.env.PGPORT+'/'+database}});
   try {
     const startup=await new Promise((resolve,reject)=>{
@@ -38,6 +38,9 @@ test('private products require scoped staff, hide costs and serialize revisions'
     assert.equal((await call(0,'/products/'+other)).status,403);
     const catalog=await (await call(0,'/catalog',null,reader)).json();
     assert.ok(catalog.rows.every(r=>!Object.hasOwn(r,'supplier_cost_cents')));
+    // A prior connected test may have refreshed the five-minute native confidence cache.
+    const offline=await (await call(0)).json();
+    assert.equal(offline.inventory,null);
     const result=await (await call(0,'/products?q=OR5')).json();
     assert.equal(result.total,1);
     assert.equal(result.rows[0].stock,'unknown');
