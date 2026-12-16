@@ -34,5 +34,12 @@ test('handle race, reserved names, forward-only redirect lookup and restoration'
       assert.equal(r.redirect,routePath(first,'en'));
     }
     assert.equal(routePath('../a','en'),null);
+    const current=await store.read(restored.id,actor);
+    const report=current.readiness[0];
+    const warning=report.issues.find(i=>i.severity==='warning'&&!report.issues.some(j=>j.field===i.field&&j.severity==='blocker'));
+    const acknowledge=field=>store.releases.transition(current.id,actor,{action:'exception',locale:'en',field,operation:randomUUID(),
+      revision:current.revision,reason:'Editorial review test'});
+    assert.equal((await acknowledge(warning.field)).state,'acknowledged');
+    await assert.rejects(acknowledge(report.issues.find(i=>i.severity==='blocker').field),/Only editorial/);
   }finally{await pool.end();}
 });

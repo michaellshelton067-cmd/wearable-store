@@ -235,3 +235,7 @@ After c70172a. Added private no-store product and collection routes. Provider fa
 ## 2026-12-16 | PROD-20 connected rehearsal
 
 After f559126. Private two-family test repeated with zero selected axe WCAG violations on the product page. Local navigation 210 ms at 390px and 143 ms at 1280px in this run. Full backup and data checksum comparison passed separately for wearable_product_ci, wearable_medusa and wearable_payload. All 20 payment regressions passed. High audit gates passed, four new moderate Medusa findings from nested semver and five Payload moderate. See product-operations.md for roles, setup and rollback. No schema changes. Hosted and external acceptance open.
+
+## 2026-12-16 | PROD-21 SEO analysis and evidence
+
+After 4f8f744. Advisory length, topic relevance, repetition, compatibility and alt quality checks now use the shared versioned service. Added product_checks and editorial_exception, warning acknowledgement and rejection of integrity exceptions. 130 root and four admin integrations passed including PostgreSQL acknowledgement and blocker refusal. Revert code and retain evidence for rollback. No ranking or keyword metrics inferred.

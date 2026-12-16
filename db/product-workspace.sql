@@ -80,3 +80,21 @@ CREATE TABLE IF NOT EXISTS wearable_draft.product_release (
   PRIMARY KEY(id, revision)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS single_active_product ON wearable_draft.product_release(id) WHERE state='active';
+CREATE TABLE IF NOT EXISTS wearable_draft.product_checks (
+  id text NOT NULL REFERENCES wearable_draft.product_identity,
+  revision integer NOT NULL,
+  checks jsonb NOT NULL,
+  checked_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (id,revision)
+);
+CREATE TABLE IF NOT EXISTS wearable_draft.editorial_exception (
+  id text NOT NULL,
+  revision integer NOT NULL,
+  locale text NOT NULL,
+  field text NOT NULL,
+  reason text NOT NULL,
+  actor text NOT NULL,
+  operation uuid PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY(id,revision) REFERENCES wearable_draft.product_checks
+);

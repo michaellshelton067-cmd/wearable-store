@@ -42,6 +42,18 @@ export function releaseService(pool,transaction,workspace,check){
     check(actor.can('approval')||action==='submit'&&(actor.can('content')||actor.can('commerce')||actor.can('seo')));
     check(typeof reason==='string'&&reason.trim()&&reason.length<=240&&
       typeof operation==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(operation),422,'Reason and operation required');
+    if(action==='exception'){
+      return transaction(pool,async c=>{
+        await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
+        const row=await workspace(c,transaction).read(id,actor);
+        check(row.revision===revision,409,'Revision changed');
+        const issues=row.readiness.find(r=>r.locale===input.locale)?.issues.filter(i=>i.field===input.field);
+        check(issues?.length&&issues.every(i=>i.severity==='warning'),422,'Only editorial warnings can be acknowledged');
+        await c.query(`INSERT INTO wearable_draft.editorial_exception(id,revision,locale,field,reason,actor,operation)
+          VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,[id,revision,input.locale,input.field,reason,actor.id,operation]);
+        return {state:'acknowledged'};
+      });
+    }
     await transaction(pool,async c=>{
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
       const row=await workspace(c,transaction).read(id,actor);

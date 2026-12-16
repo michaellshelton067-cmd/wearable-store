@@ -248,6 +248,9 @@ export function productWorkspace(pool,transaction) {
       }
       row.preview=productProjection(row,row.discovery.pages[0]||{locale:'en',path:null});
       row.readiness=await readiness(row,actor);
+      await pool.query(`INSERT INTO wearable_draft.product_checks(id,revision,checks)
+        VALUES($1,$2,$3) ON CONFLICT(id,revision) DO UPDATE SET checks=excluded.checks,checked_at=now()`,
+        [id,row.revision,JSON.stringify(row.readiness.map(({locale,issues})=>({locale,issues})))]);
       if(!actor.can('price'))delete row.pricing;
       return visible(row,actor);
     },

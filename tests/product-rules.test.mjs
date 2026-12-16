@@ -45,3 +45,9 @@ test('localized headings must follow the product H1, empty and missing are disti
   for(const content of [{name:'<h1>'},{description:'# Duplicate H1'},{description:'### Skipped'},{related:'bad'},{cost:123}])
     assert.ok(check(content));
 });
+
+test('topic relevance and repetition are advisory and never density scores',()=>{
+  const {issues}=inspect({name:'Tea',topic:'Coffee',summary:'Green leaves',description:'Green leaves',meta:'m'.repeat(200)});
+  for(const field of ['topic','meta','description'])assert.ok(issues.some(i=>i.field===field&&i.severity==='warning'));
+  assert.ok(!issues.some(i=>i.severity==='blocker'));
+});

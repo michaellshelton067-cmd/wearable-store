@@ -87,5 +87,17 @@ export function inspect(fields){
   if(!title)issue('name','Title unresolved','Enter the product name','blocker');
   if(!description)issue('summary','Description unresolved','Add a short factual summary','blocker');
   for(const key of ['topic','intent','slug','specs','delivery','returns'])if(!fields[key])issue(key,'Missing '+key,'Complete this field for review');
+  if(title&&[...title].length>65)issue('title','Long search title','Review mobile truncation');
+  if(description&&[...description].length>170)issue('meta','Long search description','Check the search preview');
+  const copy=[fields.intro,fields.summary,fields.description,fields.specs,fields.features].filter(Boolean);
+  const words=text=>String(text||'').normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const vocabulary=new Set(words([fields.name,...copy].join(' ')));
+  if(fields.topic&&!words(fields.topic).some(t=>vocabulary.has(t)))
+    issue('topic','Topic not reflected in visible copy','Review factual relevance to the intended audience');
+  if(copy.length&&new Set(copy.map(v=>v.toLowerCase().trim())).size!==copy.length)
+    issue('description','Repeated content sections','Use distinct, useful product information');
+  if(!fields.compatibility)issue('compatibility','Compatibility not recorded','Document applicable compatibility');
+  if(fields.gallery?.some(g=>g.role!=='decorative'&&/^(image|photo|picture|product|img[_ -]?\d+)$/i.test(g.alt)))
+    issue('gallery','Generic alternative text','Describe the visible product or finish');
   return {title,description,issues};
 }

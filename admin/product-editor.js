@@ -309,6 +309,15 @@ export function productEditor({api,node,$,refresh}){
             (issue.field==='gallery'?mediaTab:issue.field==='prices'?priceTab:issue.field==='inventory'?stockTab:
               issue.field==='related'?localeTab:matrixTab).click();
           };
+          if(issue.severity==='warning')review.append(button('Acknowledge '+issue.field,async()=>{
+            if(!reason.reportValidity())return;
+            try{
+              const result=await api('products/'+id+'/release',{method:'POST',body:JSON.stringify({
+                action:'exception',operation:crypto.randomUUID(),revision:row.revision,locale:report.locale,
+                field:issue.field,reason:reason.value})});
+              status.textContent=result.state;
+            }catch(error){status.textContent=error.message;}
+          }));
           review.append(button(issue.owner+' / '+issue.severity+' / '+issue.reason+' / '+issue.remedy,jump));
         }
         review.append(node('pre',JSON.stringify({feed:report.feed,sitemap:report.sitemap},null,2)));
