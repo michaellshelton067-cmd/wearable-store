@@ -1,3 +1,4 @@
+import {productLinks} from './product-links.mjs';
 import {productProjection} from './product-schema.mjs';
 import {discovery} from './product-discovery.mjs';
 import {metadataChecks,renderedMetadata} from './product-metadata.mjs';
@@ -218,6 +219,7 @@ export function productWorkspace(pool,transaction) {
     list:(actor,params)=>searchProducts(pool,actor,params),
     read:async(id,actor)=>{
       const row=visible(await detail(pool,id,actor),actor);
+      row.links=await productLinks(pool,row,actor);
       row.overlap=await metadataChecks(pool,row);
       row.head=renderedMetadata(row.fields);
       row.routes=await routesFor(pool,id);

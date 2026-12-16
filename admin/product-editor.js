@@ -270,6 +270,34 @@ export function productEditor({api,node,$,refresh}){
       });
       nav.append(schemaTab);form.append(schema);
     }
+    if(id&&row.links){
+      const links=node('fieldset');links.hidden=true;
+      const crumbs=node('nav');crumbs.setAttribute('aria-label','Breadcrumb');
+      function target(label,params){
+        const a=node('a',label);a.href='/admin/products?'+new URLSearchParams(params);
+        return a;
+      }
+      crumbs.append(target('Products',{}));
+      if(original.category)crumbs.append(target(original.category,{category:original.category}));
+      for(const collection of (original.collections||'').split(',').map(s=>s.trim()).filter(Boolean))
+        crumbs.append(target(collection,{collection}));
+      crumbs.append(node('span',original.name||id));
+      links.append(crumbs);
+      links.append(node('legend','Internal links ? English draft'),
+        node('p',row.links.orphan?'Unreachable from a category or collection':'Projected depth '+row.links.depth));
+      if(row.links.cycle)links.append(node('p','Circular relationship'));
+      for(const broken of row.links.broken)links.append(node('p','Missing target '+broken));
+      for(const [name,items] of [['Related',row.links.related],['Suggested',row.links.suggested]]){
+        links.append(node('h4',name));
+        for(const item of items)links.append(target(item.name+' / '+item.path+' / '+item.id,{q:item.id}));
+      }
+      links.append(button('Edit localized relationships',()=>localeTab.click()));
+      const linkTab=button('Internal links',()=>{
+        for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==links;
+        for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===linkTab));
+      });
+      nav.append(linkTab);form.append(links);
+    }
     function values(){
       const data=Object.fromEntries([...controls].filter(([,c])=>c.input.value.trim()).map(([key,{input}])=>
         [key,input.type==='number'?Number(input.value):input.value.trim()]));

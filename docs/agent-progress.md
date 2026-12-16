@@ -211,3 +211,7 @@ After 34d5a78. Added intended robots controls under SEO grants, default parent o
 ## 2026-12-15 | PROD-14 schema projection
 
 After 0990a08. Private Schema tab shares product, group and breadcrumb projection with visible variant data. No seller configured. Unverified offers, ratings and reviews omitted. 200 disposable two-variant schema cases ran in 30 ms including assertions, no external validator. 126 root and four product integrations passed. Revert code for rollback, no migration. Legacy fixture schema remains on its old read path until rendered parity.
+
+## 2026-12-16 | PROD-15 collection and link navigation
+
+Base ea12ccf synchronized. Added scoped category, collection and brand navigation, related and suggested links, orphan depth and cycle diagnostics. 128 root tests including 1000 bounded facet URLs passed, four product integrations passed with mobile Edge keyboard activation and HTML breadcrumb anchor check. No migration. Revert code for rollback. Storefront crawlable rendering depends on PROD-19. Hosted runs absent on base.

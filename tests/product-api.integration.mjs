@@ -79,6 +79,9 @@ test('private products require scoped staff, hide costs and serialize revisions'
         await tab.waitForSelector('#product-rows tr');
         assert.equal(await tab.inputValue('#product-query [name=q]'),'OR5');
         await tab.getByRole('button',{name:'Edit',exact:true}).first().click();
+        await tab.locator('#product-edit nav').getByText('Internal links',{exact:true}).press('Enter');
+        await tab.keyboard.press('Tab');
+        assert.equal(await tab.locator('#product-edit nav[aria-label=Breadcrumb] a').first().getAttribute('href'),'/admin/products?');
         await tab.locator('#product-edit nav').getByText('Variants',{exact:true}).click();
         assert.equal(await tab.locator('#product-edit').getByLabel('SKU',{exact:true}).count(),8);
         await tab.locator('#product-edit nav').getByText('Content',{exact:true}).click();

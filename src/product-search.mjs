@@ -8,7 +8,7 @@ export async function searchProducts(pool,actor,params) {
     WITH summary AS (
       SELECT p.product_id id,p.legacy_key,coalesce(d.status,'draft') status,
         coalesce(d.revision,0) revision,coalesce(d.fields->>'name',min(v.finish),p.legacy_key) name,
-        d.fields->>'vendor' vendor,d.fields->>'category' category,
+        d.fields->>'collections' collections,d.fields->>'brand' brand,d.fields->>'vendor' vendor,d.fields->>'category' category,
         count(i.variant_id)::int variants,
         min(coalesce(v.retail_price_cents,v.reference_price_cents)) low,
         max(coalesce(v.retail_price_cents,v.reference_price_cents)) high,
@@ -35,9 +35,11 @@ export async function searchProducts(pool,actor,params) {
         OR ($6='metadata' AND cardinality(issues)>0))
       AND ($7::integer IS NULL OR high >= $7)
       AND ($8::integer IS NULL OR low <= $8)
+      AND ($11='' OR $11=ANY(regexp_split_to_array(collections,'\\s*,\\s*')))
+      AND ($12='' OR brand=$12)
     ORDER BY lower(name),id LIMIT $9 OFFSET $10`,
     [actor.scope,get('q'),get('status'),get('category'),get('stock'),get('missing'),
-      get('min')||null,get('max')||null,limit,(page-1)*limit]);
+      get('min')||null,get('max')||null,limit,(page-1)*limit,get('collection'),get('brand')]);
   for(const row of rows) row.swatch=findProduct(row.legacy_key)?.color??null;
   return {page,limit,total:rows[0]?.total??0,rows};
 }
