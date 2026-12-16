@@ -23,6 +23,27 @@ export async function POST(req:Request){
     const collection='product-records' as const
     const find=async(identity:string)=>(await cms.find({collection,where:{identity:{equals:identity}},
       limit:1,depth:0,overrideAccess:true})).docs[0]
+    if(action==='activate'){
+      if(typeof operation!=='string'||!/^[a-f0-9-]{36}$/.test(operation)||
+        !content||!Array.isArray(content.gallery)||!content.gallery.length||content.gallery.length>20||
+        typeof content.name!=='string'||/[<>]/.test(JSON.stringify(content)))return denied()
+      const identity='private-'+digest(product+':'+operation)
+      const fingerprint=digest(JSON.stringify(content))
+      const prior=await find(identity)
+      if(prior&&((prior.record as any).fingerprint!==fingerprint||prior.actor!==actor))return denied()
+      for(const entry of content.gallery){
+        const doc=await find(entry.asset)
+        if(doc?.product!==product||doc.kind!=='asset'||!await find('approved-'+entry.asset))return denied()
+      }
+      const saved=prior||await cms.create({collection,overrideAccess:true,data:{identity,actor,product,
+        kind:'private-revision',record:{fingerprint,content}}})
+      return reply({identity,content:(saved.record as any).content})
+    }
+    if(action==='derivative'){
+      const doc=await find(asset)
+      if(doc?.product!==product||doc.kind!=='asset'||!await find('approved-'+asset))return denied()
+      return reply({files:(doc.record as any).files})
+    }
     if(action==='editorial'){
       if(typeof locale!=='string'||!/^[a-z]{2}(-[A-Z]{2})?$/.test(locale)||
         typeof operation!=='string'||!/^[a-f0-9-]{36}$/.test(operation)||

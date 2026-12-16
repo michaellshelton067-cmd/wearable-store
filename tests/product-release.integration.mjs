@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import {createRequire} from 'node:module';
+import pg from 'pg';
+import {openPostgresDrafts} from '../src/postgres-drafts.mjs';
+
+const sharp=createRequire(new URL('../providers/payload/package.json',import.meta.url))('sharp');
+const random=()=>randomBytes(32).toString('hex');
+const children=[];
+async function start(cwd,args,env,url){
+  const child=spawn(process.execPath,args,{cwd,env:{...process.env,...env,NODE_ENV:'production'},stdio:'ignore'});
+  children.push(child);
+  for(let i=0;i<200;i++){
+    assert.equal(child.exitCode,null,'Server exited '+cwd);
+    if(await fetch(url).then(r=>r.ok).catch(()=>false))return;
+    await delay(1000);
+  }
+  throw Error('Timeout '+cwd);
+}
+test('private revision survives a lost Payload acknowledgement and activates once',{timeout:400000},async()=>{
+  const db=new URL(process.env.DATABASE_URL);
+  assert.equal(process.env.STACK_CI_TEST,'true');assert.equal(db.hostname,'127.0.0.1');
+  assert.equal(db.username,'ci');assert.equal(db.pathname,'/wearable_medusa');
+  const med=new pg.Client({connectionString:db.href});
+  await med.connect();
+  assert.equal((await med.query("SELECT 1 FROM pg_database WHERE datname='wearable_medusa_preprod05'")).rowCount,1);
+  db.pathname='/wearable_payload';
+  const cms=new pg.Client({connectionString:db.href});await cms.connect();
+  const cmsURL=db.href;
+  db.pathname='/wearable_product_ci';
+  const pool=new pg.Pool({connectionString:db.href});
+  const stores=await openPostgresDrafts(db.href);
+  Object.assign(process.env,{MEDUSA_INTERNAL_URL:'http://127.0.0.1:9095',MEDUSA_INTERNAL_READ_TOKEN:random(),
+    MEDUSA_PRODUCT_DRAFT_TOKEN:random(),PRODUCT_ASSET_TOKEN:random(),PAYLOAD_INTERNAL_URL:'http://127.0.0.1:3096',
+    PRIVATE_PRODUCT_ORIGIN:'https://store.internal'});
+  try{
+    await Promise.all([
+      start('providers/medusa/.medusa/server',['../../node_modules/@medusajs/cli/cli.js','start','--host','127.0.0.1'],
+        {PORT:'9095'},process.env.MEDUSA_INTERNAL_URL+'/health'),
+      start('providers/payload',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3096'],
+        {DATABASE_URL:cmsURL},process.env.PAYLOAD_INTERNAL_URL+'/api/healthz')
+    ]);
+    const actor={id:'writer',scope:null,can:()=>true},approver={...actor,id:'approver'};
+    const store=stores.products;
+    const {id}=(await store.list(actor,new URLSearchParams({q:'OR5-BLACK'}))).rows[0];
+    const prior=await store.read(id,actor);
+    const bytes=await sharp({create:{width:400,height:400,channels:3,background:{r:33,g:35,b:40}}}).png().toBuffer();
+    const {asset}=await store.assets(id,actor,{action:'upload',filename:'swatch.png',rights:'Local generated swatch',bytes:bytes.toString('base64')});
+    await store.assets(id,approver,{action:'approve',asset});
+    const slug='black-'+randomUUID();
+    const saved=await store.save(id,actor,{revision:prior.revision,operation:randomUUID(),reason:'Private acceptance',patch:{
+      slug,name:'Black finish',category:'Rings',summary:'Private black finish & size preview',topic:'ring',intent:'transactional',
+      gallery:[{asset,role:'primary',alt:'Black finish colour sample'}]}});
+    const input={action:'submit',operation:randomUUID(),revision:saved.revision,reason:'Review private fixture'};
+    const read=await store.read(id,actor);
+    assert.deepEqual(read.readiness.flatMap(r=>r.issues.filter(i=>i.severity==='blocker')),[]);
+    await store.releases.transition(id,actor,input);
+    input.action='approve';
+    await assert.rejects(store.releases.transition(id,actor,input),/access/);
+    const real=globalThis.fetch;
+    globalThis.fetch=async(url,options)=>{
+      const response=await real(url,options);
+      if(options?.body&&JSON.parse(options.body).action==='activate'&&response.ok){
+        await response.text();throw Error('Lost acknowledgement');
+      }
+      return response;
+    };
+    let interrupted;
+    try{interrupted=await store.releases.transition(id,approver,input);}
+    finally{globalThis.fetch=real;}
+    assert.equal(interrupted.state,'retry',interrupted.fault);
+    assert.match(interrupted.fault,/Payload/);
+    const active=async()=> (await pool.query("SELECT * FROM wearable_draft.product_release WHERE id=$1 AND state='active'",[id])).rows;
+    assert.ok(!(await active()).some(r=>r.revision===input.revision));
+    const restarted=await openPostgresDrafts(db.href);
+    try{
+      input.action='retry';
+      assert.equal((await restarted.products.releases.transition(id,approver,input)).state,'active');
+      assert.equal((await restarted.products.releases.transition(id,approver,input)).attempts,2);
+    }finally{await restarted.close();}
+    const rows=await active();assert.equal(rows.length,1);assert.equal(rows[0].revision,input.revision);
+    const record=(await cms.query('SELECT * FROM product_records WHERE identity=$1',[rows[0].snapshot.identity])).rows;
+    assert.equal(record.length,1);assert.equal(record[0].actor,approver.id);
+    const product=(await med.query('SELECT metadata,status FROM product WHERE id=$1',[id])).rows[0];
+    assert.equal(product.status,'draft');assert.equal(product.metadata.private_operation,input.operation);
+    assert.equal(JSON.stringify(rows[0].snapshot).includes('rights'),false);
+  }finally{
+    for(const child of children.reverse())child.kill();
+    await Promise.all([stores.close(),med.end(),cms.end(),pool.end()]);
+  }
+});

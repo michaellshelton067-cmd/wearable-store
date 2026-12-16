@@ -1,4 +1,4 @@
-export async function nativeDraft(operation,title,matrix=[]) {
+export async function nativeDraft(operation,title,matrix=[],release,revision) {
   const url=new URL(process.env.MEDUSA_INTERNAL_URL);
   const token=process.env.MEDUSA_PRODUCT_DRAFT_TOKEN;
   const local=process.env.STACK_CI_TEST==='true' && url.hostname==='127.0.0.1';
@@ -9,10 +9,15 @@ export async function nativeDraft(operation,title,matrix=[]) {
   const response=await fetch(new URL('/internal/product-drafts',url),{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
     headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-    body:JSON.stringify({operation,title,variants:matrix.map(({sku,options})=>({sku,options}))})
+    body:JSON.stringify({operation,title,release,revision,variants:matrix.map(({sku,options})=>({sku,options}))})
   });
   if(!response.ok)throw Error('Draft not confirmed');
-  const {id,variants}=await response.json();
+  const result=await response.json();
+  if(release){
+    if(result.id!==release||result.operation!==operation||result.revision!==revision)throw Error('Missing revision');
+    return result;
+  }
+  const {id,variants}=result;
   if(typeof id!=='string'||!/^prod_[a-zA-Z0-9]+$/.test(id))throw Error('Invalid product identity');
   if(!Array.isArray(variants)||variants.length!==matrix.length)throw Error('Variant mismatch');
   const mapped=matrix.map(row=>{

@@ -1,3 +1,4 @@
+import {releaseService} from './product-release.mjs';
 import {batchService} from './product-batch.mjs';
 import {readiness} from './product-readiness.mjs';
 import {productLinks} from './product-links.mjs';
@@ -131,6 +132,9 @@ export function productWorkspace(pool,transaction) {
         }
       }
     }
+    const pending=await c.query("SELECT 1 FROM wearable_draft.product_release WHERE id=$1 AND state IN ('scheduled','retry')",[id]);
+    check(!pending.rowCount,409,'Reconcile scheduled revision before editing');
+    if(archive)await c.query("UPDATE wearable_draft.product_release SET state='withdrawn' WHERE id=$1 AND state IN ('active','review')",[id]);
     const changed=archive?['status']:Object.keys(patch).filter(k=>row.fields[k]!==patch[k]);
     check(changed.length,422,'No changes');
     const next={...row,status:archive?'archived':'draft',revision:revision+1,fields:{...row.fields,...patch}};
@@ -211,6 +215,7 @@ export function productWorkspace(pool,transaction) {
   }
   return {
     create,
+    releases:releaseService(pool,transaction,productWorkspace,check),
     batch:batchService({pool,transaction,check,validate,detail,save,ProductError}),
     assets:async(id,actor,input)=>{
       check(actor.can('media'));
@@ -222,6 +227,8 @@ export function productWorkspace(pool,transaction) {
     list:(actor,params)=>searchProducts(pool,actor,params),
     read:async(id,actor)=>{
       const row=await detail(pool,id,actor);
+      row.history=(await pool.query('SELECT revision,actor,changed,created_at FROM wearable_draft.product_history WHERE id=$1 ORDER BY revision DESC LIMIT 50',[id])).rows;
+      row.release=(await pool.query('SELECT revision,operation,state,due,fault,attempts FROM wearable_draft.product_release WHERE id=$1 AND revision=$2',[id,row.revision])).rows[0];
       row.links=await productLinks(pool,row,actor);
       row.overlap=await metadataChecks(pool,row);
       row.head=renderedMetadata(row.fields);
@@ -244,6 +251,15 @@ export function productWorkspace(pool,transaction) {
       if(!actor.can('price'))delete row.pricing;
       return visible(row,actor);
     },
-    save:(id,actor,input)=>transaction(pool,c=>save(c,id,actor,input))
+    save:(id,actor,input)=>transaction(pool,async c=>{
+      if(input?.action!=='restore')return save(c,id,actor,input);
+      check(actor.can('administrator')&&(!actor.scope||actor.scope.includes(id)));
+      check(Number.isSafeInteger(input.from)&&input.from<input.revision,422,'Choose a prior revision');
+      const {rows:[record]}=await c.query('SELECT after_state FROM wearable_draft.product_history WHERE id=$1 AND revision=$2',[id,input.from]);
+      check(record,404,'Revision unavailable');
+      const patch=Object.fromEntries(Object.entries(record.after_state.fields).filter(([key])=>
+        fields.has(key)&&!['variants','prices','cost'].includes(key)));
+      return save(c,id,actor,{operation:input.operation,revision:input.revision,reason:input.reason,patch});
+    })
   };
 }

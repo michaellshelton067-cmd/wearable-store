@@ -28,6 +28,15 @@ async function connect(){
 }
 const stores=usePostgres?await connect():{db:openDraftDb(dbPath),editorial:openEditorial(dbPath)};
 const {db,editorial}=stores;
+if(stores.products&&process.env.PRODUCT_PRIVATE_WORKER==='true'){
+ let busy=false;
+ setInterval(async()=>{
+  if(busy)return;
+  busy=true;
+  try{await stores.products.releases.tick();}catch{console.error('Private product reconciliation unavailable');}
+  finally{busy=false;}
+ },30000).unref();
+}
 const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
 async function body(req,limit=16384){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw Error('Request too large');parts.push(chunk);}return JSON.parse(Buffer.concat(parts).toString());}
 const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
@@ -52,12 +61,13 @@ const asset=path==='/product-metadata.mjs'?['product-metadata.mjs','text/javascr
   try{checkPaymentIP(process.env,req.socket.remoteAddress);}
   catch{return json(res,403,{error:'Payment access denied'});}
  }
- const product=/^\/api\/admin\/products\/([A-Za-z0-9_-]{1,96})(\/assets)?$/.exec(path);
+ const product=/^\/api\/admin\/products\/([A-Za-z0-9_-]{1,96})(\/assets|\/release)?$/.exec(path);
  if(product||path==='/api/admin/products'){
   if(!stores.products)return json(res,503,{error:'PostgreSQL required'});
   try{
    const actor=productActor(req.headers['x-product-staff'],role);
    if(product?.[1]==='batch'&&req.method==='POST')return json(res,200,await stores.products.batch(actor,await body(req,2100000)));
+   if(product?.[2]==='/release'&&req.method==='POST')return json(res,200,await stores.products.releases.transition(product[1],actor,await body(req)));
    if(product?.[2]){
     if(req.method!=='POST'||!actor.can('media'))return json(res,403,{error:'Media access required'});
     return json(res,200,await stores.products.assets(product[1],actor,await body(req,2900000)));

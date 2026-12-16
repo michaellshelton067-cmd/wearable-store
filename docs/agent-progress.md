@@ -223,3 +223,7 @@ After c93df7a. Product feeds tab now reports per-locale issues and owners, feed 
 ## 2026-12-16 | PROD-17 bounded batch editing
 
 After e69391c. Added product_batch replay receipts, API, selected-row changes, mapped CSV import for existing IDs, field diffs and restricted CSV export. 1000 mapped updates ran in 5342 ms inside a disposable transaction. Replayed without extra history. Stale revision, unsafe cell, duplicate identity, and denied export tested. Root 129 and four admin integrations passed. Revert code and preserve batch receipts for recovery. New product creation remains the separate native workflow.
+
+## 2026-12-16 | PROD-18 private activation and reconciliation
+
+After 0cc098b. Added product_release queue, scheduled private review, independent approval, retries, editorial restore and History controls. Medusa workflow updates title and private revision on a draft without publishing, Payload stores the approved content and gallery. Prior projection retained until both confirm. Real provider builds, 129 root tests, four admin integrations and interrupted activation test passed. Dropped the HTTP acknowledgement after Payload committed, reopened the store, reconciled and replayed. One Payload identity, one active projection and two attempts observed. See product-operations.md for recovery. Native price and stock changes remain independent of editorial restore.

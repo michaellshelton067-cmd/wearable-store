@@ -375,6 +375,41 @@ export function productEditor({api,node,$,refresh}){
       }catch(error){status.textContent=error.message;save.disabled=false;}
     }
     form.onsubmit=event=>{event.preventDefault();submit(false);};
+    if(id){
+      const history=node('fieldset');history.hidden=true;
+      history.append(node('legend','History and private review'),node('p','Current revision '+row.revision+' / '+(row.release?.state||row.status)));
+      const due=node('input');due.type='datetime-local';field('Optional activation time',due,history);
+      const reviewAction=!row.release?'submit':row.release.state==='review'?'approve':row.release.state==='retry'?'retry':null;
+      if(row.release?.fault)history.append(node('p',row.release.fault));
+      if(reviewAction)history.append(button(reviewAction+' private revision',async()=>{
+        if(!reason.reportValidity())return;
+        try{
+          const result=await api('products/'+id+'/release',{method:'POST',body:JSON.stringify({
+            action:reviewAction,revision:row.revision,operation:row.release?.operation||operation,reason:reason.value,
+            due:due.value?new Date(due.value).toISOString():null})});
+          status.textContent=result.state+' '+(result.fault||'')+' / reload to view current history';
+        }catch(error){status.textContent=error.message;}
+      }));
+      for(const entry of row.history)history.append(node('p',entry.created_at+' / r'+entry.revision+' / '+entry.actor+' / '+entry.changed.join(', ')));
+      if(row.history.length>1){
+        const prior=node('select');
+        for(const entry of row.history.slice(1))prior.add(new Option('Revision '+entry.revision,entry.revision));
+        field('Previous editorial values',prior,history);
+        history.append(button('Restore prior fields as a new draft',async()=>{
+          if(!reason.reportValidity())return;
+          try{
+            await api('products/'+id,{method:'PATCH',body:JSON.stringify({action:'restore',from:Number(prior.value),
+              reason:reason.value,operation:crypto.randomUUID(),revision:row.revision})});
+            close(true);await refresh();
+          }catch(error){status.textContent=error.message;}
+        }));
+      }
+      const historyTab=button('History',()=>{
+        for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==history;
+        for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===historyTab));
+      });
+      nav.append(historyTab);form.append(history);
+    }
     const main=node('div');
     if(id)main.append(button('Archive',()=>{if(confirm('Archive this proposal?'))submit(true);}));
     main.append(button('Close',()=>close()),status,form);

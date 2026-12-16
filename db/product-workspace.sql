@@ -63,3 +63,20 @@ CREATE TABLE IF NOT EXISTS wearable_draft.product_batch (
   result jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS wearable_draft.product_release (
+  id text NOT NULL REFERENCES wearable_draft.product_identity,
+  revision integer NOT NULL,
+  operation uuid UNIQUE NOT NULL,
+  submitted_by text NOT NULL,
+  approved_by text,
+  reason text NOT NULL,
+  evidence jsonb NOT NULL,
+  snapshot jsonb,
+  state text NOT NULL CHECK(state IN ('review','scheduled','retry','active','superseded','withdrawn')),
+  due timestamptz NOT NULL DEFAULT now(),
+  attempts integer NOT NULL DEFAULT 0,
+  fault text,
+  activated_at timestamptz,
+  PRIMARY KEY(id, revision)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS single_active_product ON wearable_draft.product_release(id) WHERE state='active';
