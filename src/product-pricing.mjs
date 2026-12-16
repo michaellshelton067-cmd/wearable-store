@@ -10,8 +10,15 @@ export async function nativeContext(row,kind,env=process.env){
   if(!response.ok)throw Error('Pricing unavailable');
   return response.json();
 }
-export async function priceContext(row,env=process.env){
-  const data=await nativeContext(row,'pricing',env);
+export function releasedVariants(row,data){
+  if(!Array.isArray(data.variants))throw Error('Invalid native variants');
+  const ids=new Set(row.fields.variants.map(v=>v.id));
+  if(ids.size!==row.fields.variants.length)throw Error('Duplicate released identity');
+  return {...data,variants:data.variants.filter(v=>ids.has(v.id))};
+}
+export async function priceContext(row,env=process.env,released=false){
+  const source=await nativeContext(row,'pricing',env);
+  const data=released?releasedVariants(row,source):source;
   const variants=row.fields.variants||[];
   if(data.id!==row.id||!Array.isArray(data.variants)||data.variants.length!==variants.length||
     !Array.isArray(data.regions)||!Array.isArray(data.lists))throw Error('Unverified price scope');

@@ -20,7 +20,7 @@ function start(dir,args,env){
  const c=spawn(process.execPath,args,{cwd:dir,env:{...base,...env},stdio:'inherit'});children.push(c);return c;
 }
 const admin='http://draft-admin.railway.internal:8080',medusa='http://medusa.railway.internal:9000',cms='http://payload.railway.internal:3001',store='http://127.0.0.1:3180';
-async function ready(url,child){for(let i=0;i<90;i++){if(child.exitCode!==null)throw Error('Provider exited: '+url);try{const r=await fetch(url,{signal:AbortSignal.timeout(2000)});await r.text();if(r.ok)return;}catch{}await delay(1000);}throw Error('Service not ready: '+url);}
+async function ready(url,child){for(let i=0;i<(process.platform==='win32'?600:90);i++){if(child.exitCode!==null)throw Error('Provider exited: '+url);try{const r=await fetch(url,{signal:AbortSignal.timeout(2000)});await r.text();if(r.ok)return;}catch{}await delay(1000);}throw Error('Service not ready: '+url);}
 const auth={Authorization:'Bearer '+adminToken,'Content-Type':'application/json'};
 async function json(url,opts={}){const r=await fetch(url,{...opts,signal:AbortSignal.timeout(12000)});assert.equal(r.status,200,url+' returned '+r.status);return r.json();}
 try{

@@ -13,14 +13,14 @@ const children=[];
 async function start(cwd,args,env,url){
   const child=spawn(process.execPath,args,{cwd,env:{...process.env,...env,NODE_ENV:'production'},stdio:'ignore'});
   children.push(child);
-  for(let i=0;i<200;i++){
+  for(let i=0;i<(process.platform==='win32'?600:200);i++){
     assert.equal(child.exitCode,null,'Server exited '+cwd);
     if(await fetch(url).then(r=>r.ok).catch(()=>false))return;
     await delay(1000);
   }
   throw Error('Timeout '+cwd);
 }
-test('private revision survives a lost Payload acknowledgement and activates once',{timeout:400000},async()=>{
+test('private revision survives a lost Payload acknowledgement and activates once',{timeout:process.platform==='win32'?900000:400000},async()=>{
   const db=new URL(process.env.DATABASE_URL);
   assert.equal(process.env.STACK_CI_TEST,'true');assert.equal(db.hostname,'127.0.0.1');
   assert.equal(db.username,'ci');assert.equal(db.pathname,'/wearable_medusa');
@@ -52,11 +52,16 @@ test('private revision survives a lost Payload acknowledgement and activates onc
     await store.assets(id,approver,{action:'approve',asset});
     const slug='black-'+randomUUID();
     const saved=await store.save(id,actor,{revision:prior.revision,operation:randomUUID(),reason:'Private acceptance',patch:{
-      slug,name:'Black finish',category:'Rings',summary:'Private black finish & size preview',topic:'ring',intent:'transactional',
+      slug,specs:'## Finish details\nBlack & polished',name:'Black finish',category:'Rings',summary:'Private black finish & size preview',topic:'ring',intent:'transactional',
       gallery:[{asset,role:'primary',alt:'Black finish colour sample'}]}});
     const input={action:'submit',operation:randomUUID(),revision:saved.revision,reason:'Review private fixture'};
     const read=await store.read(id,actor);
     assert.deepEqual(read.readiness.flatMap(r=>r.issues.filter(i=>i.severity==='blocker')),[]);
+    const warning=read.readiness[0].issues.find(i=>i.severity==='warning');
+    assert.ok(warning);
+    const exception={...input,operation:randomUUID(),action:'exception',locale:'en',field:warning.field};
+    assert.equal((await store.releases.transition(id,approver,exception)).state,'acknowledged');
+    await assert.rejects(store.releases.transition(id,approver,{...exception,field:'unknown'}),/Only editorial/);
     await store.releases.transition(id,actor,input);
     input.action='approve';
     await assert.rejects(store.releases.transition(id,actor,input),/access/);
@@ -81,6 +86,8 @@ test('private revision survives a lost Payload acknowledgement and activates onc
       assert.equal((await restarted.products.releases.transition(id,approver,input)).state,'active');
       assert.equal((await restarted.products.releases.transition(id,approver,input)).attempts,2);
     }finally{await restarted.close();}
+    await assert.rejects(store.category(approver,{category:'Rings',archived:true,revision:0,
+      operation:randomUUID(),reason:'Active reference'}),/Reassign active/);
     const rows=await active();assert.equal(rows.length,1);assert.equal(rows[0].revision,input.revision);
     const record=(await cms.query('SELECT * FROM product_records WHERE identity=$1',[rows[0].snapshot.identity])).rows;
     assert.equal(record.length,1);assert.equal(record[0].actor,approver.id);
@@ -95,7 +102,7 @@ test('private revision survives a lost Payload acknowledgement and activates onc
         const media=await store.assets(tea.id,actor,{action:'upload',filename:'tea.png',rights:'Generated test swatch',bytes:bytes.toString('base64')});
         await store.assets(tea.id,approver,{action:'approve',asset:media.asset});
         const next=await store.save(tea.id,actor,{revision:draft.revision,reason:'Second family',operation:randomUUID(),patch:{
-          name:'Mountain tea',slug:'mountain-tea',category:'Tea',collections:'Tea',summary:'Loose leaf tea by weight',
+          name:'Mountain tea',slug:'mountain-tea',category:'Tea',collections:'Tea',categoryIntro:'Compare leaf weights for loose tea.',summary:'Loose leaf tea by weight',
           description:'Sample '+randomUUID(),topic:'tea',intent:'transactional',
           variants:matrix.map(v=>({...v,options:{Weight:v.sku.slice(5)}})),
           gallery:[{asset:media.asset,role:'primary',alt:'Dark colour sample'}]}});
@@ -117,7 +124,9 @@ test('private revision survives a lost Payload acknowledgement and activates onc
         assert.equal((await store.releases.transition(tea.id,approver,{...submission,action:'approve'})).state,'active');
       }
       const {verifyRender}=await import('./product-render.mjs');
-      await verifyRender(start,db,rows[0].snapshot,pool);
+      await store.save(id,actor,{revision:input.revision,operation:randomUUID(),reason:'Unapproved change',
+        patch:{specs:'Private unapproved copy'}});
+      await verifyRender(start,db,rows[0].snapshot,pool,children);
     }
   }finally{
     for(const child of children.reverse())child.kill();

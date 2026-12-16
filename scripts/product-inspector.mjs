@@ -1,3 +1,4 @@
+import {releasedCommerce} from '../src/product-publication.mjs';
 import {chromium} from '../storefront/node_modules/playwright-core/index.mjs';
 import {pathToFileURL} from 'node:url';
 import pg from 'pg';
@@ -8,6 +9,7 @@ export async function inspectRendered(pool,origin,password,id){
      !password||!/^[a-f0-9]{64}$/.test(password))throw Error('Local review credentials required');
   const {rows:[release]}=await pool.query("SELECT revision,snapshot FROM wearable_draft.product_release WHERE id=$1 AND state='active'",[id]);
   if(!release)throw Error('No active revision');
+  const current=await releasedCommerce(release.snapshot);
   const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome'});
   const results=[];
   try{
@@ -51,7 +53,13 @@ export async function inspectRendered(pool,origin,password,id){
             schema:JSON.parse(document.querySelector('script[type="application/ld+json"]')?.textContent||'null'),
             jsBytes:scripts.reduce((n,s)=>n+(s.src?performance.getEntriesByName(s.src)[0]?.decodedBodySize||0:new TextEncoder().encode(s.textContent).length),0)};
         });
-        const checks={status:response.status()===200,canonical:view.canonical===policy.canonical,
+        const lines=await tab.locator('main li').allTextContents();
+        const commerce=page.variants.length===lines.length&&page.variants.every((v,index)=>{
+          const item=current[v.productID];
+          return item&&lines[index].includes(v.sku)&&lines[index].includes('USD '+(item.amount/100).toFixed(2))&&
+            lines[index].endsWith(item.available?item.available+' available':'Out of stock');
+        });
+        const checks={commerce,status:response.status()===200,canonical:view.canonical===policy.canonical,
           robots:view.robots?.includes('noindex')&&response.headers()['x-robots-tag']?.includes('noindex'),
           metadata:view.title===page.metadata.title&&view.description===page.metadata.description,
           schema:JSON.stringify(view.schema)===JSON.stringify(page.schema),

@@ -11,7 +11,8 @@ const html=(lang,title,metadata,body)=>new Response('<!doctype html><html lang="
 function render(data,url){
   if(data.list){
     const pageLink=(n,name)=>{url.searchParams.set('page',n);return link({path:'/collection'+url.search,name});};
-    return html('en','Private products','','<main><section><h1>Products</h1><ul>'+data.list.map(p=>'<li>'+link(p)+'</li>').join('')+
+    return html('en',data.heading,data.intro?'<meta name="description" content="'+esc(data.intro)+'">':'',
+      '<main><section><h1>'+esc(data.heading)+'</h1>'+(data.intro?'<p>'+esc(data.intro)+'</p>':'')+'<ul>'+data.list.map(p=>'<li>'+link(p)+'</li>').join('')+
       '</ul><nav aria-label="Pagination">'+(data.page>1?pageLink(data.page-1,'Previous'):'')+
       (data.page<data.count?pageLink(data.page+1,'Next'):'')+'</nav></section></main>');
   }
@@ -21,11 +22,13 @@ function render(data,url){
   const meta='<meta name="description" content="'+esc(metadata.description)+'"><link rel="canonical" href="'+esc(canonical.href)+'">'+
     Object.entries(policy.alternates).map(([lang,path])=>'<link rel="alternate" hreflang="'+esc(lang)+'" href="'+esc(new URL(path,canonical).href)+'">').join('')+
     '<meta property="og:title" content="'+esc(metadata.socialTitle)+'"><meta property="og:description" content="'+esc(metadata.socialDescription)+'">'+
-    '<meta property="og:image" content="'+esc(canonical.href)+'/image">'+
+    '<meta property="og:type" content="product"><meta property="og:url" content="'+esc(canonical.href)+'">'+
+    '<meta property="og:locale" content="'+esc(locale)+'">'+
+    (image?'<meta property="og:image" content="'+esc(new URL(page.path,canonical).href)+'/image"><meta property="og:image:alt" content="'+esc(image.alt)+'">':'')+
     '<script type="application/ld+json">'+JSON.stringify(page.schema).replaceAll('<','\\u003c')+'</script>';
-  const files=Object.keys(image.files).filter(k=>k.endsWith('.webp')).sort((a,b)=>parseInt(b)-parseInt(a));
+  const files=Object.keys(image?.files||{}).filter(k=>k.endsWith('.webp')).sort((a,b)=>parseInt(b)-parseInt(a));
   const side=parseInt(files[0]);
-  const picture='<picture><source type="image/avif" srcset="'+files.map(file=>'data:image/avif;base64,'+
+  const picture=!image?'<p>Product image unavailable</p>':'<picture><source type="image/avif" srcset="'+files.map(file=>'data:image/avif;base64,'+
     image.files[file.replace('.webp','.avif')]+' '+parseInt(file)+'w').join(', ')+'"><img width="'+side+'" height="'+side+
     '" alt="'+esc(image.alt)+'" src="'+esc(page.path)+'/image"></picture>';
   return html(locale,metadata.title,meta,'<nav aria-label="Breadcrumb"><a href="/collection">Products</a><span>'+esc(page.name)+'</span></nav>'+
@@ -35,6 +38,9 @@ function render(data,url){
       return '<li>'+esc(v.name)+' · '+esc(v.sku)+' · USD '+(price.amount/100).toFixed(2)+' · '+
         (price.available?price.available+' available':'Out of stock')+'</li>';
     }).join('')+'</ul><nav aria-label="Variants">'+variants.map(link).join('')+'</nav>'+
+    (page.sections||[]).map(({label,text})=>'<section><h2>'+esc(label)+'</h2>'+
+      text.split(/\r?\n/).filter(Boolean).map(line=>line.startsWith('## ')?'<h3>'+esc(line.slice(3))+'</h3>':'<p>'+esc(line)+'</p>').join('')+
+      '</section>').join('')+
     '<nav aria-label="Related products">'+links.map(link).join('')+'</nav><p>Private preview. Checkout disabled.</p></section></main>');
 }
 export async function productPage(request){
@@ -62,6 +68,7 @@ export async function productPage(request){
     if(data.gone)return new Response('Archived',{status:410,headers});
     if(data.redirect)return new Response(null,{status:308,headers:{...headers,Location:data.redirect+(image?'/image':'')}});
     if(image){
+      if(!data.image)return new Response('Image unavailable',{status:503,headers});
       const files=data.image.files;
       const name=Object.keys(files).filter(k=>k.endsWith('.webp')).sort((a,b)=>parseInt(b)-parseInt(a))[0];
       return new Response(Buffer.from(files[name],'base64'),{headers:{...headers,'Content-Type':'image/webp'}});

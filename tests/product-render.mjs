@@ -1,9 +1,10 @@
+import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {chromium} from '../storefront/node_modules/playwright-core/index.mjs';
 
-export async function verifyRender(start,db,snapshot,pool){
+export async function verifyRender(start,db,snapshot,pool,children){
   const key=randomBytes(32).toString('hex'),password=randomBytes(32).toString('hex');
   const admin='http://127.0.0.1:8196',base='http://127.0.0.1:3196';
   await start('.',['admin-server.mjs'],{DATABASE_URL:db.href,ADMIN_MODE:'local',ADMIN_PORT:'8196',
@@ -28,6 +29,8 @@ export async function verifyRender(start,db,snapshot,pool){
     assert.equal(redirect.status,308);
     assert.equal(redirect.headers.get('location'),page.path);
   }
+  for(const query of ['?category=Tea&collection=Tea','?category=Rings&sort=price','?category=','?page=0'])
+    assert.equal((await fetch(base+'/collection'+query,{headers})).status,404);
   const tea=await fetch(base+'/en/products/mountain-tea',{headers});
   assert.ok(tea.ok);
   if(tea.ok){
@@ -54,6 +57,9 @@ export async function verifyRender(start,db,snapshot,pool){
       const violations=await tab.evaluate(async()=> (await window.axe.run(document,{runOnly:{type:'tag',
         values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>v.id));
       assert.deepEqual(violations,[]);
+      assert.equal(await tab.locator('h3').first().textContent(),'Finish details');
+      assert.ok(!html.includes('Private unapproved copy'));
+      assert.equal(await tab.locator('meta[property="og:image"]').getAttribute('content'),snapshot.discovery.pages[0].canonical+'/image');
       assert.equal(await tab.title(),page.metadata.title);
       assert.equal(await tab.locator('meta[name=description]').getAttribute('content'),page.metadata.description);
       assert.equal(await tab.locator('link[rel=canonical]').getAttribute('href'),snapshot.discovery.pages[0].canonical);
@@ -70,5 +76,25 @@ export async function verifyRender(start,db,snapshot,pool){
       await tab.close();
     }
   }finally{await browser.close();}
+  const transition=state=>pool.query('UPDATE wearable_draft.product_release SET state=$3 WHERE id=$1 AND revision=$2',
+    [snapshot.id,snapshot.revision,state]);
+  try{
+    await transition('withdrawn');
+    assert.equal((await fetch(url,{headers})).status,410);
+  }finally{await transition('active');}
+  assert.equal((await fetch(url,{headers})).status,200);
+  const stop=async child=>{
+    const stopped=once(child,'exit');
+    child.kill();
+    await stopped;
+  };
+  await stop(children[1]);
+  const fallback=await fetch(url,{headers});
+  assert.equal(fallback.status,200);
+  const markup=await fallback.text();
+  assert.match(markup,/Product image unavailable/);
+  assert.ok(!markup.includes('og:image'));
+  await stop(children[0]);
+  assert.equal((await fetch(url,{headers})).status,503);
   console.log('Verified authenticated Next HTML, noindex, redirects, live prices, metadata, schema, image and keyboard navigation');
 }

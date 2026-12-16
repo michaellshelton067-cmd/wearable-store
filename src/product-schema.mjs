@@ -40,9 +40,13 @@ export function productProjection(row,page,seller){
   if(variants.length>1)graph.push({'@type':'ProductGroup',name:fields.name,productGroupID:row.id,
     description:metadata.description,variesBy:Object.keys(items[0].options),hasVariant:variants});
   else if(variants.length)graph.push(variants[0]);
-  const crumbs=[{name:'Products',path:'/'},{name:fields.name,path:page.path}];
+  const crumbs=[{name:'Products',path:'/collection'},{name:fields.name,path:page.path}];
   if(url&&fields.name)graph.push({'@type':'BreadcrumbList',itemListElement:crumbs.map((c,i)=>({
     '@type':'ListItem',position:i+1,name:c.name,item:new URL(c.path,url).href}))});
-  return {metadata,name:fields.name,variants,crumbs,path:page.path,locale:page.locale,
+  const labels={intro:'Introduction',features:'Features',description:'Description',specs:'Specifications',
+    box:'In the box',compatibility:'Compatibility',sizing:'Sizing',delivery:'Delivery',returns:'Warranty and returns',
+    faq:'Frequently asked questions',comparison:'Comparison'};
+  const sections=Object.entries(labels).filter(([key])=>fields[key]?.trim()).map(([key,label])=>({label,text:fields[key]}));
+  return {metadata,sections,name:fields.name,variants,crumbs,path:page.path,locale:page.locale,
     schema:{'@context':'https://schema.org','@graph':graph}};
 }

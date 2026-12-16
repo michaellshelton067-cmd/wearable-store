@@ -16,3 +16,12 @@ test('stock requires matched identities, complete nonnegative levels and a singl
   assert.throws(()=>inspect([{...level,reserved_quantity:-1}]));
   assert.throws(()=>inspect([level],{...variant,id:'wrong'}));
 });
+
+import {releasedVariants} from '../src/product-pricing.mjs';
+test('an additional draft identity cannot leak into the approved snapshot or mask missing IDs',()=>{
+  const row={id:'p',fields:{variants:[{id:'approved'}]}};
+  const data={id:'p',variants:[{id:'approved'},{id:'unreleased'}],levels:[]};
+  assert.throws(()=>stockProjection(row,data));
+  assert.deepEqual(stockProjection(row,releasedVariants(row,data)).map(v=>v.id),['approved']);
+  assert.throws(()=>stockProjection(row,releasedVariants(row,{...data,variants:[data.variants[1]]})));
+});
