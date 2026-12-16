@@ -25,6 +25,9 @@
   "overrides": {
     "dompurify": "^3.4.19",
     "ajv@^8.0.0": "^8.18.0",
-    "glob@14.0.2": "14.0.6"
+    "glob@14.0.2": "14.0.6",
+    "@rushstack/node-core-library": {
+      "semver": "7.8.6"
+    }
   }
 }

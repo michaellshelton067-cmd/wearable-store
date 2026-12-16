@@ -239,3 +239,7 @@ After f559126. Private two-family test repeated with zero selected axe WCAG viol
 ## 2026-12-16 | PROD-21 SEO analysis and evidence
 
 After 4f8f744. Advisory length, topic relevance, repetition, compatibility and alt quality checks now use the shared versioned service. Added product_checks and editorial_exception, warning acknowledgement and rejection of integrity exceptions. 130 root and four admin integrations passed including PostgreSQL acknowledgement and blocker refusal. Revert code and retain evidence for rollback. No ranking or keyword metrics inferred.
+
+## 2026-12-16 | Dependency follow-up after 337882b
+
+Scoped the nested Rushstack semver override to the existing 7.8.6 version. Retained unrelated platform lock entries. npm ci --dry-run and Medusa build passed, Medusa production audit now reports zero. No schema or provider state changes. Revert package and lockfile together to undo.
