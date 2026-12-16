@@ -11,3 +11,23 @@ Configure the private URLs, read credentials and distinct write credentials in t
 3. Set PRODUCT_PRIVATE_WORKER=true on a private admin process to poll due operations. The durable queue uses the database clock. A provider failure leaves a diagnostic and the previous projection. Use the same operation to reconcile, including after process restart. Verify native private_operation and the single immutable Payload revision before diagnosing a failed write. Do not manually replay stock, payment or order operations.
 4. Restore earlier editorial values into a new draft with the administrator grant and a reason. Check changed and newly added fields, languages and prices separately. Re-submit for independent review. Existing inventory, order lines and payment history are never rolled back by this action.
 5. Preserve both provider databases and the mapped catalog together before migration. Never restore an isolated catalog over newer native operations. Recheck identities, revision pointers and pending work on the restored copy before use.
+
+## Private preview configuration and roles
+
+At the private admin and Next server set PRODUCT_READ_TOKEN to a separate random 64-hex service credential. Only Next needs PRIVATE_PREVIEW_PASSWORD, another unique 64-hex value. Set PRODUCT_ADMIN_URL to the internal admin origin. Use Basic user preview on the authenticated internal HTTPS origin. Never put credentials in a link. The private /collection route lists confirmed products only. No public sitemap is served.
+
+| Grant | Scope |
+|---|---|
+| read | Mapped products within the staff product list |
+| commerce | Product identity proposals, matrix and physical attributes |
+| content | Content, translations and review submission |
+| media | Upload, rights inspection and gallery assignments |
+| price | Native pricing, comparisons, costs and proposals |
+| merchandise | Categories, collections and tags |
+| seo | Metadata, topics, indexing intent and canonical policy |
+| approval | Independent activation. Combine with media to review another actor's uploads |
+| export | Revision-checked selected CSV, excluding cost and rights |
+| archive | Withdraw product proposals and active views |
+| administrator | All actions within scope, including restoration. Creation requires unrestricted scope |
+
+Use scripts/product-restore-ci.mjs with STACK_CI_TEST=true, PGHOST=127.0.0.1, PGUSER=ci and the disposable database port. Quiesce fixture writers first. The test restores full archives to new random disposable databases, compares data dumps, then removes only those generated recovery databases. PostgreSQL may warn about circular references during checksum generation. The actual restore uses a full archive with constraints.

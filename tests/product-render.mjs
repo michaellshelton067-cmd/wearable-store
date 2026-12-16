@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {chromium} from '../storefront/node_modules/playwright-core/index.mjs';
@@ -28,6 +29,7 @@ export async function verifyRender(start,db,snapshot){
     assert.equal(redirect.headers.get('location'),page.path);
   }
   const tea=await fetch(base+'/en/products/mountain-tea',{headers});
+  assert.ok(tea.ok);
   if(tea.ok){
     const content=await tea.text();
     assert.ok(content.includes('LEAF-50g')&&content.includes('USD 8.00')&&content.includes('USD 12.00'));
@@ -38,7 +40,13 @@ export async function verifyRender(start,db,snapshot){
   try{
     for(const width of [390,1280]){
       const tab=await browser.newPage({viewport:{width,height:840},httpCredentials:{username:'preview',password}});
+      const start=performance.now();
       await tab.goto(url);
+      console.log('Local navigation at '+width+'px in '+Math.round(performance.now()-start)+' ms');
+      await tab.evaluate(readFileSync(new URL('../storefront/node_modules/axe-core/axe.min.js',import.meta.url),'utf8'));
+      const violations=await tab.evaluate(async()=> (await window.axe.run(document,{runOnly:{type:'tag',
+        values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>v.id));
+      assert.deepEqual(violations,[]);
       assert.equal(await tab.title(),page.metadata.title);
       assert.equal(await tab.locator('meta[name=description]').getAttribute('content'),page.metadata.description);
       assert.equal(await tab.locator('link[rel=canonical]').getAttribute('href'),snapshot.discovery.pages[0].canonical);

@@ -231,3 +231,7 @@ After 0cc098b. Added product_release queue, scheduled private review, independen
 ## 2026-12-16 | PROD-19 authenticated Next.js rendering
 
 After c70172a. Added private no-store product and collection routes. Provider failures return 503, missing pages 404, withdrawn pages 410. Native tea family seeded on disposable copy using product-family-ci.ts with Weight options and separate price and stock. Verified real Next HTML in Edge at 390 and 1280 pixels, private authentication, noindex, one-hop redirect, matching revision, metadata, canonical, schema, image, keyboard navigation, USD 399 ring and USD 8 and 12 tea variants. Root 129 and storefront 25 passed. Revert route code to remove the preview, no schema changes. No public publication or external acceptance.
+
+## 2026-12-16 | PROD-20 connected rehearsal
+
+After f559126. Private two-family test repeated with zero selected axe WCAG violations on the product page. Local navigation 210 ms at 390px and 143 ms at 1280px in this run. Full backup and data checksum comparison passed separately for wearable_product_ci, wearable_medusa and wearable_payload. All 20 payment regressions passed. High audit gates passed, four new moderate Medusa findings from nested semver and five Payload moderate. See product-operations.md for roles, setup and rollback. No schema changes. Hosted and external acceptance open.
