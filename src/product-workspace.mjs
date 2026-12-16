@@ -229,6 +229,8 @@ export function productWorkspace(pool,transaction) {
     list:(actor,params)=>searchProducts(pool,actor,params),
     read:async(id,actor)=>{
       const row=await detail(pool,id,actor);
+      row.inspection=(await pool.query(`SELECT i.checked_at,i.revision,i.results FROM wearable_draft.product_inspection i
+        JOIN wearable_draft.product_release r USING(id,revision) WHERE i.id=$1 AND r.state='active'`,[id])).rows[0];
       row.history=(await pool.query('SELECT revision,actor,changed,created_at FROM wearable_draft.product_history WHERE id=$1 ORDER BY revision DESC LIMIT 50',[id])).rows;
       row.release=(await pool.query('SELECT revision,operation,state,due,fault,attempts FROM wearable_draft.product_release WHERE id=$1 AND revision=$2',[id,row.revision])).rows[0];
       row.links=await productLinks(pool,row,actor);

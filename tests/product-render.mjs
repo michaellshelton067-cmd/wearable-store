@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {chromium} from '../storefront/node_modules/playwright-core/index.mjs';
 
-export async function verifyRender(start,db,snapshot){
+export async function verifyRender(start,db,snapshot,pool){
   const key=randomBytes(32).toString('hex'),password=randomBytes(32).toString('hex');
   const admin='http://127.0.0.1:8196',base='http://127.0.0.1:3196';
   await start('.',['admin-server.mjs'],{DATABASE_URL:db.href,ADMIN_MODE:'local',ADMIN_PORT:'8196',
@@ -35,6 +35,13 @@ export async function verifyRender(start,db,snapshot){
     assert.ok(content.includes('LEAF-50g')&&content.includes('USD 8.00')&&content.includes('USD 12.00'));
     assert.ok(!content.includes('Oura'));
     console.log('Verified second family and two native prices');
+  }
+  const {inspectRendered}=await import('../scripts/product-inspector.mjs');
+  await assert.rejects(inspectRendered(pool,'https://example.invalid',password,snapshot.id),/Local review/);
+  const inspected=await inspectRendered(pool,base,password,snapshot.id);
+  for(const result of inspected){
+    console.log(result.width,JSON.stringify(result.lab));
+    assert.ok(Object.values(result.checks).every(Boolean),JSON.stringify(result.checks));
   }
   const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome'});
   try{

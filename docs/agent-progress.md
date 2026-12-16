@@ -247,3 +247,7 @@ Scoped the nested Rushstack semver override to the existing 7.8.6 version. Retai
 ## 2026-12-16 | PROD-22 SEO and Discoverability
 
 After 3ca59f9. Added /admin/seo with scoped issue records, timestamps, category and topic review, intended versus observed status, evidence, field actions, selection for bulk metadata, route history and private sitemap and robots views. Four PostgreSQL and admin integrations passed including mobile dashboard filter and revision navigation. Revert code to remove this view, no migration. Field data and submissions remain disabled.
+
+## 2026-12-16 | PROD-23 local technical inspection
+
+After 9030bd6. scripts/product-inspector.mjs accepts mapped active IDs and fixed loopback origins only. Added product_inspection data and Performance and SEO views. Authenticated Edge verified HTML, robots, metadata, schema, anchors, image dimensions, revision and no-store. Product page lab LCP 280 ms at 390px and 196 ms at 1280px, CLS 0 and executable JS 0 bytes in both, single local run. No field data. Four admin integrations passed. Preserve reports when reverting code.

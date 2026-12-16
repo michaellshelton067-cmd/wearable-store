@@ -42,7 +42,7 @@ export function seoDashboard({api,node,$,edit,selection}){
       }
       const details=node('details');
       details.append(node('summary','Routes, canonical targets and evidence'),node('pre',JSON.stringify({
-        routes:row.routes,pages:row.pages,canonical:row.canonical,issues,acknowledgements:row.acknowledgements},null,2)));
+        technical:row.inspection,inspected:row.inspected_at,routes:row.routes,pages:row.pages,canonical:row.canonical,issues,acknowledgements:row.acknowledgements},null,2)));
       card.append(details);output.append(card);
     }
     health.textContent=count+' products / '+data.categories.length+' categories / '+data.sitemap.length+' private sitemap shards';

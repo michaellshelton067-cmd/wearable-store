@@ -106,7 +106,7 @@ test('private revision survives a lost Payload acknowledgement and activates onc
         assert.equal((await store.releases.transition(tea.id,approver,{...submission,action:'approve'})).state,'active');
       }
       const {verifyRender}=await import('./product-render.mjs');
-      await verifyRender(start,db,rows[0].snapshot);
+      await verifyRender(start,db,rows[0].snapshot,pool);
     }
   }finally{
     for(const child of children.reverse())child.kill();

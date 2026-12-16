@@ -328,6 +328,16 @@ export function productEditor({api,node,$,refresh}){
       });
       nav.append(reviewTab);form.append(review);
     }
+    if(id){
+      const performance=node('fieldset');performance.hidden=true;
+      performance.append(node('legend','Local lab results'),node('pre',row.inspection?
+        JSON.stringify(row.inspection,null,2):'No local browser inspection for the active revision.'));
+      const performanceTab=button('Performance',()=>{
+        for(const group of form.querySelectorAll(':scope > fieldset'))group.hidden=group!==performance;
+        for(const tab of nav.children)tab.setAttribute('aria-pressed',String(tab===performanceTab));
+      });
+      nav.append(performanceTab);form.append(performance);
+    }
     function values(){
       const data=Object.fromEntries([...controls].filter(([,c])=>c.input.value.trim()).map(([key,{input}])=>
         [key,input.type==='number'?Number(input.value):input.value.trim()]));

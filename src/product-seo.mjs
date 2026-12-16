@@ -4,6 +4,7 @@ export async function seoWorkspace(pool,actor){
     coalesce(d.fields->>'name',p.legacy_key) name,d.fields->>'category' category,
     d.fields->>'topic' topic,d.fields->>'secondary' secondary,d.fields->>'title' title,
     d.fields->>'meta' description,d.fields->>'indexing' indexing,d.fields->>'canonical' canonical,
+    i.checked_at AS inspected_at,i.results AS inspection,
     c.checked_at,c.checks,r.activated_at,r.snapshot->'discovery'->'pages' pages,
     (SELECT jsonb_agg(jsonb_build_object('path',o.path,'locale',o.locale,'current',o.current))
        FROM wearable_draft.product_route o WHERE o.product_id=p.product_id) routes,
@@ -13,6 +14,7 @@ export async function seoWorkspace(pool,actor){
     LEFT JOIN wearable_draft.product_proposal d ON p.product_id=d.id
     LEFT JOIN wearable_draft.product_checks c ON c.id=p.product_id AND c.revision=coalesce(d.revision,0)
     LEFT JOIN wearable_draft.product_release r ON r.id=d.id AND r.state='active'
+    LEFT JOIN wearable_draft.product_inspection i ON i.id=r.id AND i.revision=r.revision
     WHERE $1::text[] IS NULL OR p.product_id=ANY($1) ORDER BY p.product_id`,[actor.scope]);
   const entries=[],categories=new Map();
   for(const row of rows){

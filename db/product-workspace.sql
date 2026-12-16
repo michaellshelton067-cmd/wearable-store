@@ -98,3 +98,11 @@ CREATE TABLE IF NOT EXISTS wearable_draft.editorial_exception (
   created_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY(id,revision) REFERENCES wearable_draft.product_checks
 );
+CREATE TABLE IF NOT EXISTS wearable_draft.product_inspection (
+  id text NOT NULL,
+  revision integer NOT NULL,
+  results jsonb NOT NULL,
+  checked_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(id,revision),
+  FOREIGN KEY(id,revision) REFERENCES wearable_draft.product_release(id,revision)
+);
