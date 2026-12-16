@@ -116,3 +116,11 @@ CREATE TABLE IF NOT EXISTS wearable_draft.product_presets (
   PRIMARY KEY(actor,kind,name,version)
 );
 ALTER TABLE wearable_draft.product_checks ADD COLUMN IF NOT EXISTS summary jsonb;
+CREATE TABLE IF NOT EXISTS wearable_draft.product_adjustment (
+  operation uuid PRIMARY KEY,
+  id text NOT NULL REFERENCES wearable_draft.product_identity,
+  actor text NOT NULL,
+  request jsonb NOT NULL,
+  state text NOT NULL CHECK(state IN ('pending','checking','confirmed','conflict')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);

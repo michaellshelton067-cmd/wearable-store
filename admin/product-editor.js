@@ -148,6 +148,25 @@ export function productEditor({api,node,$,refresh}){
       for(const v of row.inventory.items){
         inventory.append(node('h4',v.sku+' ? available '+(v.available??'unknown')),
           node('p','Backorders '+(v.backorder?'allowed':'disabled')));
+        for(const level of v.locations){
+          const count=node('input');count.type='number';count.min=level.reserved;count.value=level.stocked;
+          const adjust=async change=>{
+            try{
+              const response=await api('products/'+id+'/adjust',{method:'POST',body:JSON.stringify(change)});
+              status.textContent='Count '+response.state+'. Reload to inspect changes.';
+            }catch(error){status.textContent=error.message;}
+          };
+          field('Count at '+level.location,count,inventory);
+          inventory.append(button('Confirm physical count',()=>{
+            if(!reason.reportValidity()||!count.value||!count.reportValidity())return;
+            if(confirm('Apply the counted quantity to native inventory?'))adjust({operation:crypto.randomUUID(),revision:row.revision,
+              variant:v.id,location:level.location,before:level.stocked,reserved:level.reserved,after:Number(count.value),reason:reason.value});
+          }));
+          for(const item of row.adjustments.filter(a=>a.request.variant===v.id&&a.request.location===level.location)){
+            inventory.append(node('p',item.actor+' / '+item.created_at+' / '+item.request.before+' to '+item.request.after+' / '+item.state));
+            if(item.state==='checking')inventory.append(button('Recheck count',()=>adjust({...item.request,operation:item.operation})));
+          }
+        }
         for(const level of v.locations)inventory.append(node('p',level.location+' ? stocked '+level.stocked+
           ' ? reserved '+level.reserved+' ? available '+level.available));
       }

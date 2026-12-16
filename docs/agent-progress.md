@@ -259,3 +259,7 @@ After de5a7a2. Added SEO-scoped Analytics and separate opt-in reads for page per
 ## 2026-12-16 | PROD-25 templates, filters and saved views
 
 After 07e8a1a. Added product_presets with actor isolation and optimistic versioning plus check summaries. Template allowlist excludes prices and identifiers. Added column selection, saved filters, readiness, inventory confidence and stale content queries. Native observed stock confidence expires after five minutes. Root 131 and four admin integrations passed, including stale template conflict, scope, 500-row pagination and mobile operations. Keep preset history when reverting code. Final specification audit and consolidated run follow.
+
+## 2026-12-16 | PROD-08 gap correction after c9c36a8
+
+Added product_adjustment receipts, absolute count action and native Medusa inventory workflow. Real tea fixture denied unauthorized count, confirmed adjustment, rejected stale count, replayed without another change and restored original stock. Medusa typecheck/build and connected activation and SSR tests passed. This concurrent browser run returned unavailable mobile LCP, desktop 416 ms. Never interpret missing samples as zero. Revert UI and provider code together and preserve counts and receipts. The separate connected legacy suite passed including backup recovery before this correction.

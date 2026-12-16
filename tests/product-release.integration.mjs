@@ -99,6 +99,17 @@ test('private revision survives a lost Payload acknowledgement and activates onc
           description:'Sample '+randomUUID(),topic:'tea',intent:'transactional',
           variants:matrix.map(v=>({...v,options:{Weight:v.sku.slice(5)}})),
           gallery:[{asset:media.asset,role:'primary',alt:'Dark colour sample'}]}});
+        const stock=(await store.read(tea.id,actor)).inventory.items[0];
+        const level=stock.locations[0];
+        const adjustment={operation:randomUUID(),variant:stock.id,location:level.location,before:level.stocked,
+          reserved:level.reserved,after:level.stocked+1,revision:next.revision,reason:'Count fixture'};
+        const denied={...actor,can:()=>false};
+        await assert.rejects(store.adjust(tea.id,denied,adjustment),/access/);
+        assert.equal((await store.adjust(tea.id,actor,adjustment)).state,'confirmed');
+        assert.equal((await store.adjust(tea.id,actor,adjustment)).state,'confirmed');
+        await assert.rejects(store.adjust(tea.id,actor,{...adjustment,operation:randomUUID()}),/counts changed/);
+        assert.equal((await store.adjust(tea.id,actor,{...adjustment,operation:randomUUID(),
+          before:adjustment.after,after:adjustment.before,reason:'Restore fixture'})).state,'confirmed');
         const submission={operation:randomUUID(),action:'submit',reason:'Second family',revision:next.revision};
         const report=await store.read(tea.id,actor);
         assert.deepEqual(report.readiness[0].issues.filter(i=>i.severity==='blocker'),[]);

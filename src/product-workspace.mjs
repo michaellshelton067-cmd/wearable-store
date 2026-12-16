@@ -1,3 +1,4 @@
+import {adjustments} from './product-adjustment.mjs';
 import {presets} from './product-presets.mjs';
 import {externalReports} from './product-integrations.mjs';
 import {seoWorkspace} from './product-seo.mjs';
@@ -218,6 +219,7 @@ export function productWorkspace(pool,transaction) {
   }
   return {
     create,
+    adjust:adjustments({pool,transaction,detail,check}),
     presets:presets({pool,transaction,check,validate}),
     reports:async(id,actor)=>{
       check(actor.can('seo'));
@@ -246,6 +248,7 @@ export function productWorkspace(pool,transaction) {
       row.head=renderedMetadata(row.fields);
       row.routes=await routesFor(pool,id);
       row.discovery=discovery(row);
+      row.adjustments=(await pool.query('SELECT operation,actor,request,state,created_at FROM wearable_draft.product_adjustment WHERE id=$1 ORDER BY created_at DESC LIMIT 30',[id])).rows;
       row.inventory=await observeStock(pool,row).catch(()=>null);
       {
         row.pricing=await priceContext(row).catch(()=>null);
