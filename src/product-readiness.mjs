@@ -13,6 +13,7 @@ export function checklist(row,locale,rights){
   if(!page?.canonical)flag('slug','seo','Missing localized canonical','Reserve a reachable localized handle');
   if(!fields.name?.trim()||locale!=='en'&&!translations?.[locale]?.content.name)
     flag('name','content','Missing localized H1','Supply the localized product name');
+  if(row.categoryState?.archived)flag('category','merchandise','Required category archived','Choose an active category');
   if(!fields.category)flag('category','merchandise','Category missing','Assign a current category');
   if(row.links?.orphan)flag('collections','merchandise','Unreachable product','Add to a collection','warning');
   if(row.links?.cycle)flag('related','content','Circular relationship','Review contextual links','warning');

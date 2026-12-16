@@ -13,7 +13,7 @@ test('native mismatch, missing stock, rights and route evidence independently bl
   assert.equal(report.ready,true);
   assert.equal(report.feed[0].available,0);
   assert.equal(checklist(row,'en',false).ready,false);
-  for(const patch of [{pricing:null},{pricing:{...row.pricing,discrepancies:[{id:'variant_A'}]}},
+  for(const patch of [{categoryState:{archived:true}},{pricing:null},{pricing:{...row.pricing,discrepancies:[{id:'variant_A'}]}},
     {inventory:null},{discovery:{issues:[],pages:[]}}])
     assert.equal(checklist({...row,...patch},'en',true).ready,false);
   assert.deepEqual(shards(Array(50001).fill('x')).map(a=>a.length),[50000,1]);

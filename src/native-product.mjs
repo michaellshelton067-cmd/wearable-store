@@ -1,4 +1,4 @@
-export async function nativeDraft(operation,title,matrix=[],release,revision) {
+export async function nativeDraft(operation,title,matrix=[],release,revision,extend,promotion) {
   const url=new URL(process.env.MEDUSA_INTERNAL_URL);
   const token=process.env.MEDUSA_PRODUCT_DRAFT_TOKEN;
   const local=process.env.STACK_CI_TEST==='true' && url.hostname==='127.0.0.1';
@@ -9,10 +9,14 @@ export async function nativeDraft(operation,title,matrix=[],release,revision) {
   const response=await fetch(new URL('/internal/product-drafts',url),{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
     headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-    body:JSON.stringify({operation,title,release,revision,variants:matrix.map(({sku,options})=>({sku,options}))})
+    body:JSON.stringify({operation,title,release,revision,extend,promotion,variants:matrix.map(({sku,options})=>({sku,options}))})
   });
   if(!response.ok)throw Error('Draft not confirmed');
   const result=await response.json();
+  if(promotion){
+    if(!/^plist_[A-Za-z0-9]+$/.test(result.list))throw Error('Price list unavailable');
+    return result.list;
+  }
   if(release){
     if(result.id!==release||result.operation!==operation||result.revision!==revision)throw Error('Missing revision');
     return result;

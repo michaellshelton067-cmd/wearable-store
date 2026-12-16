@@ -39,6 +39,14 @@ export async function POST(req:Request){
         kind:'private-revision',record:{fingerprint,content}}})
       return reply({identity,content:(saved.record as any).content})
     }
+    if(action==='thumbnail'){
+      const doc=await find(asset)
+      if(doc?.product!==product||doc.kind!=='asset')return denied()
+      const files=(doc.record as any).files
+      const key=Object.keys(files).filter(k=>k.endsWith('.webp')).sort((a,b)=>parseInt(a)-parseInt(b))[0]
+      if(!key||!files[key])return denied()
+      return reply({thumbnail:files[key]})
+    }
     if(action==='derivative'){
       const doc=await find(asset)
       if(doc?.product!==product||doc.kind!=='asset'||!await find('approved-'+asset))return denied()

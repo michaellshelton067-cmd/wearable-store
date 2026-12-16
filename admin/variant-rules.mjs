@@ -9,8 +9,10 @@ export function matrixError(rows){
   let axes;
   const text=v=>typeof v==='string'&&v.length<=80&&v.trim()===v&&v.length>0&&!/[<>\x00-\x1f]/.test(v);
   for(const row of rows){
-    if(!row||typeof row!=='object'||Object.keys(row).some(k=>!['id','options','sku','gtin','mpn','retired','media'].includes(k)))
+    if(!row||typeof row!=='object'||Object.keys(row).some(k=>!['id','options','sku','gtin','mpn','retired','media','width','height','length','weight'].includes(k)))
       return 'Unexpected variant field';
+    for(const k of ['width','height','length','weight'])if(row[k]!==undefined&&
+      (!Number.isSafeInteger(row[k])||row[k]<1||row[k]>1000000))return 'Invalid dimension or weight';
     if(row.id!==undefined){
       if(!text(row.id)||ids.has(row.id))return 'Invalid variant ID';
       ids.add(row.id);

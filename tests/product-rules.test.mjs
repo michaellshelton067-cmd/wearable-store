@@ -51,3 +51,26 @@ test('topic relevance and repetition are advisory and never density scores',()=>
   for(const field of ['topic','meta','description'])assert.ok(issues.some(i=>i.field===field&&i.severity==='warning'));
   assert.ok(!issues.some(i=>i.severity==='blocker'));
 });
+
+import {productActor} from '../src/product-workspace.mjs';
+import {createHash,randomBytes} from 'node:crypto';
+test('each individual staff grant is bounded by role and scope',()=>{
+  const grants=['commerce','content','media','price','merchandise','seo','approval','export','archive','administrator'];
+  for(const grant of grants){
+    const token=randomBytes(32).toString('hex');
+    const staff=JSON.stringify([{id:'reviewer',digest:createHash('sha256').update(token).digest('hex'),
+      grants:['read',grant],products:['prod_test']}]);
+    const editor=productActor(token,'editor',staff),reader=productActor(token,'reader',staff);
+    assert.deepEqual(editor.scope,['prod_test']);
+    for(const requested of grants){
+      assert.equal(editor.can(requested),grant==='administrator'||requested===grant);
+      assert.equal(reader.can(requested),false);
+    }
+  }
+});
+test('reject malformed galleries, dimensions and promotions before provider writes',()=>{
+  for(const [field,value] of [['gallery',null],['gallery',[null]],['gallery',{}],
+    ['variants',[{sku:'A',options:{Pack:'One'},weight:-1}]],['promotion',{variant:'variant_1',amount:1,start:'2030-01-01',end:'2029-01-01'}]]){
+    assert.ok(inspect({[field]:value}).issues.some(i=>i.field===field&&i.severity==='blocker'));
+  }
+});

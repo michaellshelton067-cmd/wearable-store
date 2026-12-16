@@ -1,3 +1,8 @@
+import {createHash} from 'node:crypto';
+export function reportMapping(env=process.env){
+  if(env.PRODUCT_EXTERNAL_READS!=='enabled'||!env.PRODUCT_REPORT_TARGETS||!env.PRODUCT_SEARCH_READ_TOKEN)return null;
+  return createHash('sha256').update(JSON.stringify([env.PRODUCT_VERIFIED_HOST,env.PRODUCT_REPORT_TARGETS])).digest('hex');
+}
 const number=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0?n:null;
 const record=data=>data.rows?.[0];
 export function comparison(now,previous){

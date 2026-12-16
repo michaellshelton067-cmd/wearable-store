@@ -74,6 +74,7 @@ const asset=path==='/product-presets.js'?['product-presets.js','text/javascript'
   if(!stores.products)return json(res,503,{error:'PostgreSQL required'});
   try{
    const actor=productActor(req.headers['x-product-staff'],role);
+   if(product?.[1]==='category'&&req.method==='POST')return json(res,200,await stores.products.category(actor,await body(req)));
    if(product?.[1]==='presets'&&['GET','POST'].includes(req.method))return json(res,200,await stores.products.presets(actor,req.method==='POST'?await body(req):null));
    if(product?.[1]==='seo'&&req.method==='GET')return json(res,200,await stores.products.seo(actor));
    if(product?.[1]==='batch'&&req.method==='POST')return json(res,200,await stores.products.batch(actor,await body(req,2100000)));

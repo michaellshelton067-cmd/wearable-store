@@ -9,7 +9,7 @@ import {applyPrivatePrices,validateProjection} from '../storefront/lib/private-c
 import {quote} from '../storefront/lib/catalog.mjs';
 import {openPostgresDrafts} from '../src/postgres-drafts.mjs';
 
-test('Medusa native drafts are private and retry safe',{timeout:300000},async()=>{
+test('Medusa native drafts are private and retry safe',{timeout:process.platform==='win32'?720000:300000},async()=>{
   const db=new URL(process.env.DATABASE_URL);
   assert.equal(process.env.STACK_CI_TEST,'true');
   assert.equal(db.hostname,'127.0.0.1');
@@ -27,7 +27,7 @@ test('Medusa native drafts are private and retry safe',{timeout:300000},async()=
   const server=spawn(process.execPath,['../../node_modules/@medusajs/cli/cli.js','start','--host','127.0.0.1'],{
     cwd:'providers/medusa/.medusa/server',env:{...process.env,NODE_ENV:'production',PORT:'9095'},stdio:'ignore'});
   try{
-    for(let i=0;i<200;i++){
+    for(let i=0;i<(process.platform==='win32'?600:200);i++){
       assert.equal(server.exitCode,null);
       if(await fetch(process.env.MEDUSA_INTERNAL_URL+'/health').then(r=>r.ok).catch(()=>false))break;
       await delay(1000);
@@ -85,7 +85,18 @@ test('Medusa native drafts are private and retry safe',{timeout:300000},async()=
     const priced=await updatePrice();
     assert.equal(priced.fields.prices[0].amount,1200);
     await assert.rejects(updatePrice(),/Revision conflict/);
-    const archived=await stores.products.save(one.id,actor,{revision:3,action:'archive',operation:randomUUID(),reason:'Retire'});
+    const extra={sku:'TEA-'+randomUUID(),options:{Size:'500g'},width:100,weight:500};
+    const expanded=await stores.products.save(one.id,actor,{revision:3,operation:randomUUID(),reason:'Expand',
+      patch:{variants:[...priced.fields.variants,extra]}});
+    assert.ok(expanded.fields.variants[2].id.startsWith('variant_'));
+    const start=new Date(Date.now()+86400000).toISOString(),end=new Date(Date.now()+172800000).toISOString();
+    const offer={revision:4,operation:randomUUID(),reason:'Seasonal',patch:{promotion:{variant:first.id,amount:900,start,end}}};
+    const promoted=await stores.products.save(one.id,actor,offer);
+    assert.equal((await stores.products.save(one.id,actor,offer)).fields.priceList,promoted.fields.priceList);
+    await assert.rejects(stores.products.save(one.id,actor,{...offer,reason:'Changed'}),/Operation conflict/);
+    const lists=await client.query('SELECT id,status FROM price_list WHERE title=$1',['Private '+offer.operation]);
+    assert.deepEqual(lists.rows,[{id:promoted.fields.priceList,status:'draft'}]);
+    const archived=await stores.products.save(one.id,actor,{revision:5,action:'archive',operation:randomUUID(),reason:'Retire'});
     assert.equal(archived.status,'archived');
     const {rows}=await client.query(`SELECT p.id,p.status FROM product p
       LEFT JOIN product_sales_channel s ON s.product_id=p.id

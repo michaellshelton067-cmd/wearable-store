@@ -1,3 +1,4 @@
+import {reportMapping} from './product-integrations.mjs';
 import {findProduct} from './catalog-intelligence.mjs';
 // Only proposal and legacy reference data. Stock requires a separate native read.
 export async function searchProducts(pool,actor,params) {
@@ -42,9 +43,18 @@ export async function searchProducts(pool,actor,params) {
       AND ($13='' OR ($13='ready' AND readiness->>'ready'='true') OR ($13='blocked' AND readiness->>'ready'='false')
         OR ($13='unchecked' AND readiness IS NULL) OR ($13='orphan' AND readiness->>'orphan'='true')
         OR ($13='schema' AND readiness->>'schema'='false') OR ($13='stale' AND updated_at<now()-interval '90 days'))
+      AND ($14='' OR EXISTS(SELECT 1 FROM wearable_draft.product_search_observation o
+        WHERE o.id=summary.id AND o.mapping=$15 AND o.checked_at>now()-interval '7 days'
+        AND (($14='loss' AND (o.search#>>'{comparison,clickChange}')::numeric<0)
+          OR ($14='ctr' AND (o.search#>>'{current,impressions}')::numeric >= $16
+            AND (o.search#>>'{current,ctr}')::numeric*100 < $17)
+          OR ($14='observed' AND o.indexing IS NOT NULL))))
     ORDER BY lower(name),id LIMIT $9 OFFSET $10`,
     [actor.scope,get('q'),get('status'),get('category'),get('stock'),get('missing'),
-      get('min')||null,get('max')||null,limit,(page-1)*limit,get('collection'),get('brand'),get('seo')]);
+      get('min')||null,get('max')||null,limit,(page-1)*limit,get('collection'),get('brand'),get('seo'),get('performance'),
+      actor.can?.('seo')?reportMapping():null,
+      /^\d{1,10}$/.test(get('impressions'))?Number(get('impressions')):null,
+      /^(?:100|\d{1,2}(?:\.\d{1,4})?)$/.test(get('ctr'))?Number(get('ctr')):null]);
   for(const row of rows){
     row.swatch=findProduct(row.legacy_key)?.color??null;
     row.low=row.readiness?.low??row.low;

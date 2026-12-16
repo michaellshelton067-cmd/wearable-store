@@ -9,6 +9,7 @@ export function releaseService(pool,transaction,workspace,check){
       const {rows:[job]}=await c.query(`SELECT * FROM wearable_draft.product_release
         WHERE id=$1 AND revision=$2 AND state IN ('scheduled','retry') AND due<=now() FOR UPDATE`,[id,revision]);
       if(!job)return;
+      await c.query('SELECT pg_advisory_xact_lock_shared(784211007)');
       const actor={id:job.approved_by,can:g=>g==='read'||g==='price',scope:null};
       const row=await workspace(c,transaction).read(id,actor);
       if(row.revision!==revision||row.status!=='draft'){
@@ -21,7 +22,7 @@ export function releaseService(pool,transaction,workspace,check){
         stage='Reconcile native Medusa revision';
         await nativeDraft(job.operation,row.fields.name,[],id,revision);
         stage='Reconcile private Payload revision';
-        const {cost,prices,variants,...content}=row.fields;
+        const {cost,prices,variants,promotion,priceList,...content}=row.fields;
         const payload=await assetRequest(id,actor,{action:'activate',operation:job.operation,content});
         if(!payload.identity||!payload.content)throw Error();
         const fields={...payload.content,variants};
@@ -56,6 +57,7 @@ export function releaseService(pool,transaction,workspace,check){
     }
     await transaction(pool,async c=>{
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
+      await c.query('SELECT pg_advisory_xact_lock_shared(784211007)');
       const row=await workspace(c,transaction).read(id,actor);
       check(row.revision===revision&&row.status==='draft',409,'Revision changed');
       check(row.readiness.every(r=>r.ready),422,'Resolve readiness blockers before review');

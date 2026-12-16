@@ -3,6 +3,7 @@ import {priceError} from './price-rules.mjs';
 import {matrixError} from './variant-rules.mjs';
 export const groups={
   General:{name:'Name / H1',slug:'Handle',brand:'Brand',vendor:'Vendor',category:'Category',collections:'Collections',tags:'Tags',type:'Physical product type'},
+  Merchandising:{categoryIntro:'Category page introduction',collectionIntro:'Collection page introduction'},
   Content:{summary:'Short description',intro:'Introduction',features:'Features',description:'Description',specs:'Specifications',box:'Box contents',compatibility:'Compatibility',sizing:'Sizing',delivery:'Delivery',returns:'Warranty and returns',faq:'FAQ',comparison:'Comparison'},
   Shipping:{width:'Width (mm)',height:'Height (mm)',length:'Length (mm)',weight:'Weight (g)',shipping:'Shipping profile'},
   Attributes:{attributes:'Typed attributes (one name|type|value per line, type text, number or boolean)'},
@@ -14,8 +15,8 @@ export const choices={intent:['transactional','commercial','informational'],inde
   snippet:['allow','nosnippet'],imagePreview:['none','standard','large'],variantPolicy:['parent','separate']};
 export const permissions={
   ...Object.fromEntries(Object.entries(groups).flatMap(([group,items])=>Object.keys(items).map(key=>[key,
-    ({General:'commerce',Content:'content',Shipping:'commerce',Attributes:'commerce',Discovery:'seo',Social:'seo',SEO:'seo'})[group]]))),
-  translation:'content',gallery:'media',prices:'price',variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
+    ({General:'commerce',Merchandising:'merchandise',Content:'content',Shipping:'commerce',Attributes:'commerce',Discovery:'seo',Social:'seo',SEO:'seo'})[group]]))),
+  translation:'content',promotion:'price',gallery:'media',prices:'price',variants:'commerce',category:'merchandise',collections:'merchandise',tags:'merchandise',alt:'media',cost:'price'
 };
 export const localizedFields={name:'Name / H1',slug:'Handle',...groups.Content,...groups.SEO,...groups.Social,related:'Related product IDs (comma separated)'};
 export function translationError(input){
@@ -42,7 +43,18 @@ export function inspect(fields){
       if(error)issue(key,error,'Correct localized fields','blocker');
       continue;
     }
-    if(key==='gallery'||key==='translations')continue;
+    if(key==='gallery'){
+      if(!Array.isArray(value)||value.some(v=>!v||typeof v!=='object'))issue(key,'Invalid gallery','Supply media assignments','blocker');
+      continue;
+    }
+    if(key==='translations'||key==='priceList')continue;
+    if(key==='promotion'){
+      if(!value||typeof value!=='object'||Object.keys(value).some(k=>!['variant','amount','start','end'].includes(k))||
+        !/^variant_[a-zA-Z0-9]+$/.test(value.variant)||!Number.isSafeInteger(value.amount)||value.amount<=0||
+        value.amount>1000000000||!(Date.parse(value.end)>Date.parse(value.start)))
+        issue(key,'Invalid price window','Provide a variant, USD cents and start before end','blocker');
+      continue;
+    }
     if(key==='prices'){
       const error=priceError(value);
       if(error)issue(key,error,'Correct the pricing rows','blocker');
@@ -97,7 +109,7 @@ export function inspect(fields){
   if(copy.length&&new Set(copy.map(v=>v.toLowerCase().trim())).size!==copy.length)
     issue('description','Repeated content sections','Use distinct, useful product information');
   if(!fields.compatibility)issue('compatibility','Compatibility not recorded','Document applicable compatibility');
-  if(fields.gallery?.some(g=>g.role!=='decorative'&&/^(image|photo|picture|product|img[_ -]?\d+)$/i.test(g.alt)))
+  if(Array.isArray(fields.gallery)&&fields.gallery.some(g=>g&&g.role!=='decorative'&&/^(image|photo|picture|product|img[_ -]?\d+)$/i.test(g.alt)))
     issue('gallery','Generic alternative text','Describe the visible product or finish');
   return {title,description,issues};
 }

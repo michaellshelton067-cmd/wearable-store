@@ -1,6 +1,7 @@
+import {categoryAction,categoryState} from './product-category.mjs';
 import {adjustments} from './product-adjustment.mjs';
 import {presets} from './product-presets.mjs';
-import {externalReports} from './product-integrations.mjs';
+import {externalReports,reportMapping} from './product-integrations.mjs';
 import {seoWorkspace} from './product-seo.mjs';
 import {releaseService} from './product-release.mjs';
 import {batchService} from './product-batch.mjs';
@@ -54,6 +55,15 @@ function validate(actor,input){
   check(!error,422,'Invalid '+error?.field);
 }
 export function productWorkspace(pool,transaction) {
+  async function approvedTargets(c,row,actor){
+    if(!row.fields.canonical)return [];
+    const {rows}=await c.query(`SELECT page->>'path' AS path,page->>'locale' AS locale,r.state AS status
+      FROM wearable_draft.product_release r CROSS JOIN LATERAL jsonb_array_elements(r.snapshot->'discovery'->'pages') AS page
+      WHERE r.state='active' AND r.id<>$1 AND ($2::text[] IS NULL OR r.id=ANY($2))
+      AND page->>'canonical'=$3 AND page->>'canonical'=$4 || (page->>'path')
+      AND NOT (page ? 'variant')`,[row.id,actor.scope,row.fields.canonical,process.env.PRIVATE_PRODUCT_ORIGIN]);
+    return rows;
+  }
   async function detail(c,id,actor,lock=false) {
     check(!actor.scope || actor.scope.includes(id));
     const {rows:[row]}=await c.query(`SELECT p.product_id id,p.legacy_key,d.updated_at,
@@ -72,7 +82,7 @@ export function productWorkspace(pool,transaction) {
   }
   function visible(row,actor) {
     const fields={...row.fields};
-    if (!actor.can('price')) {delete fields.cost;delete fields.prices;}
+    if (!actor.can('price')) {delete fields.cost;delete fields.prices;delete fields.promotion;delete fields.priceList;}
     return {...row,fields};
   }
   async function save(c,id,actor,input) {
@@ -87,6 +97,8 @@ export function productWorkspace(pool,transaction) {
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
     const row=await detail(c,id,actor,true);
     check(row.revision===revision && row.status==='draft',409,'Revision conflict. Reload the product.');
+    const pending=await c.query("SELECT 1 FROM wearable_draft.product_release WHERE id=$1 AND state IN ('scheduled','retry')",[id]);
+    check(!pending.rowCount,409,'Reconcile scheduled revision before editing');
     if(patch?.translation){
       const {locale,content}=patch.translation;
       const prior=row.fields.translations?.[locale]?.content||{};
@@ -101,7 +113,7 @@ export function productWorkspace(pool,transaction) {
         check(linked.rowCount===ids.length&&ids.every(v=>!actor.scope||actor.scope.includes(v)),422,'Unavailable related product');
       }
     }
-    if(patch?.gallery){
+    if(patch&&Object.hasOwn(patch,'gallery')){
       check(galleryValid(patch.gallery,row.fields.variants),422,'Invalid media assignment');
       for(const {asset} of patch.gallery){
         const result=await assetRequest(id,actor,{action:'check',asset}).catch(()=>null);
@@ -116,8 +128,22 @@ export function productWorkspace(pool,transaction) {
     if(patch?.variants){
       await c.query('SELECT pg_advisory_xact_lock(784211003)');
       const {rows}=await c.query('SELECT variant_id FROM wearable_draft.variant_identity WHERE product_id=$1',[id]);
-      check(rows.length===patch.variants.length&&rows.every(r=>patch.variants.some(v=>v.id===r.variant_id)),
+      const fresh=patch.variants.filter(v=>!v.id);
+      check(rows.length+fresh.length===patch.variants.length&&rows.every(r=>patch.variants.some(v=>v.id===r.variant_id)),
         422,'Keep every native variant ID. Retire unwanted variants explicitly.');
+      if(fresh.length){
+        check(!fresh.some(v=>v.retired||v.media&&!actor.can('media')),422,'Invalid new variant');
+        const requested=fresh.map(v=>v.sku.toUpperCase());
+        const collision=await c.query(`SELECT 1 FROM wearable_draft.variant_identity WHERE upper(sku)=ANY($1)
+          UNION ALL SELECT 1 FROM wearable_draft.variant_proposal_key WHERE proposed_sku=ANY($1)`,[requested]);
+        check(!collision.rowCount,409,'SKU already assigned');
+        const created=await nativeDraft(operation,row.fields.name||row.legacy_key,fresh,undefined,undefined,id).catch(()=>null);
+        check(created?.id===id,503,'Reconcile native variants before retry');
+        for(const v of created.mapped){
+          await c.query('INSERT INTO wearable_draft.variant_identity(variant_id,product_id,sku) VALUES ($1,$2,$3)',[v.id,id,v.sku]);
+          fresh.find(r=>r.sku===v.sku).id=v.id;
+        }
+      }
       for(const v of patch.variants){
         const old=row.fields.variants?.find(r=>r.id===v.id);
         if(v.media!==old?.media)check(actor.can('media'));
@@ -136,15 +162,21 @@ export function productWorkspace(pool,transaction) {
         }
       }
     }
-    const pending=await c.query("SELECT 1 FROM wearable_draft.product_release WHERE id=$1 AND state IN ('scheduled','retry')",[id]);
-    check(!pending.rowCount,409,'Reconcile scheduled revision before editing');
+
     if(archive)await c.query("UPDATE wearable_draft.product_release SET state='withdrawn' WHERE id=$1 AND state IN ('active','review')",[id]);
     const changed=archive?['status']:Object.keys(patch).filter(k=>row.fields[k]!==patch[k]);
     check(changed.length,422,'No changes');
     const next={...row,status:archive?'archived':'draft',revision:revision+1,fields:{...row.fields,...patch}};
+    if(patch?.promotion){
+      check(row.fields.variants?.some(v=>v.id===patch.promotion.variant&&!v.retired),422,'Choose an existing variant');
+      const list=await nativeDraft(operation,row.fields.name||row.legacy_key,[],undefined,undefined,undefined,
+        {...patch.promotion,product:id}).catch(()=>null);
+      check(list,503,'Reconcile native price list before retry');
+      next.fields.priceList=list;
+    }
     if(patch?.slug!==undefined)check(await reserveRoute(c,next,'en',patch.slug,operation,actor),409,'Reserved or conflicting handle');
     if(next.fields.canonical){
-      const result=discovery({...next,routes:await routesFor(c,id)});
+      const result=discovery({...next,routes:await routesFor(c,id)},undefined,await approvedTargets(c,next,actor));
       check(result.pages.some(p=>p.locale==='en')&&!result.issues.length,422,'Unverified canonical target');
     }
     if(patch?.translation){
@@ -171,14 +203,14 @@ export function productWorkspace(pool,transaction) {
   async function create(actor,input){
     check(actor.can('commerce')&&!actor.scope);
     validate(actor,input);
-    check(input.revision===0 && !input.patch.translation && !input.patch.gallery && !input.patch.prices && input.patch.name && !input.action,422,'Name required');
+    check(input.revision===0 && !input.patch.promotion && !input.patch.translation && !Object.hasOwn(input.patch,'gallery') && !input.patch.prices && input.patch.name && !input.action,422,'Name required');
     if(input.patch.slug)check(routePath(input.patch.slug,'en'),422,'Reserved handle');
     const {operation}=input;
     if(input.source){
       const original=await detail(pool,input.source,actor);
       check(input.sourceRevision===original.revision,409,'Source revision changed');
       const copy=Object.fromEntries(Object.entries(original.fields).filter(([key])=>
-        actor.can(fields.get(key))&&!['cost','slug','alt','variants','prices','gallery'].includes(key)));
+        actor.can(fields.get(key))&&!['cost','slug','alt','variants','prices','gallery','promotion'].includes(key)));
       input={...input,patch:{...copy,...input.patch}};
       validate(actor,input);
     }
@@ -219,12 +251,20 @@ export function productWorkspace(pool,transaction) {
   }
   return {
     create,
+    category:categoryAction(pool,transaction,check),
     adjust:adjustments({pool,transaction,detail,check}),
     presets:presets({pool,transaction,check,validate}),
     reports:async(id,actor)=>{
       check(actor.can('seo'));
       await detail(pool,id,actor);
-      return externalReports(id);
+      const result=await externalReports(id);
+      const mapping=reportMapping();
+      if(mapping&&result.source==='authorized provider read'){
+        await pool.query(`INSERT INTO wearable_draft.product_search_observation(id,mapping,search,indexing)
+          VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET mapping=excluded.mapping,
+          search=excluded.search,indexing=excluded.indexing,checked_at=now()`,[id,mapping,result.search,result.indexing]);
+      }
+      return result;
     },
     seo:actor=>seoWorkspace(pool,actor),
     releases:releaseService(pool,transaction,productWorkspace,check),
@@ -232,7 +272,7 @@ export function productWorkspace(pool,transaction) {
     assets:async(id,actor,input)=>{
       check(actor.can('media'));
       const row=await detail(pool,id,actor);
-      check(row.status==='draft'&&['list','upload','approve'].includes(input.action));
+      check(row.status==='draft'&&['list','upload','approve','thumbnail'].includes(input.action));
       if(input.action==='approve')check(actor.can('approval'));
       return assetRequest(id,actor,input).catch(()=>{throw new ProductError(422,'Check file, rights, reviewer and private CMS connection');});
     },
@@ -247,7 +287,7 @@ export function productWorkspace(pool,transaction) {
       row.overlap=await metadataChecks(pool,row);
       row.head=renderedMetadata(row.fields);
       row.routes=await routesFor(pool,id);
-      row.discovery=discovery(row);
+      row.discovery=discovery(row,undefined,await approvedTargets(pool,row,actor));
       row.adjustments=(await pool.query('SELECT operation,actor,request,state,created_at FROM wearable_draft.product_adjustment WHERE id=$1 ORDER BY created_at DESC LIMIT 30',[id])).rows;
       row.inventory=await observeStock(pool,row).catch(()=>null);
       {
@@ -262,6 +302,7 @@ export function productWorkspace(pool,transaction) {
         }
       }
       row.preview=productProjection(row,row.discovery.pages[0]||{locale:'en',path:null});
+      row.categoryState=await categoryState(pool,row.fields.category);
       row.readiness=await readiness(row,actor);
       const current=row.readiness[0];
       const amounts=current.feed.map(v=>v.amount).filter(Number.isSafeInteger);
@@ -274,15 +315,33 @@ export function productWorkspace(pool,transaction) {
       if(!actor.can('price'))delete row.pricing;
       return visible(row,actor);
     },
-    save:(id,actor,input)=>transaction(pool,async c=>{
+    save:async(id,actor,input)=>{
+      if(input?.patch){
+        validate(actor,input);
+        check(!actor.scope||actor.scope.includes(id));
+        await pool.query(`INSERT INTO wearable_draft.product_edit_request(operation,actor,product_id,request)
+          SELECT $1,$2,product_id,$4 FROM wearable_draft.product_identity WHERE product_id=$3
+          ON CONFLICT DO NOTHING`,[input.operation,actor.id,id,input]);
+        return transaction(pool,async c=>{
+          const request=await c.query(`SELECT operation FROM wearable_draft.product_edit_request
+            WHERE operation=$1 AND actor=$2 AND product_id=$3 AND request=$4 FOR UPDATE`,[input.operation,actor.id,id,input]);
+          check(request.rowCount,409,'Operation conflict');
+          const {rows:[prior]}=await c.query(`SELECT after_state FROM wearable_draft.product_history
+            WHERE operation=$1 AND actor=$2 AND id=$3`,[input.operation,actor.id,id]);
+          if(prior)return visible(prior.after_state,actor);
+          return save(c,id,actor,structuredClone(input));
+        });
+      }
+      return transaction(pool,async c=>{
       if(input?.action!=='restore')return save(c,id,actor,input);
       check(actor.can('administrator')&&(!actor.scope||actor.scope.includes(id)));
       check(Number.isSafeInteger(input.from)&&input.from<input.revision,422,'Choose a prior revision');
       const {rows:[record]}=await c.query('SELECT after_state FROM wearable_draft.product_history WHERE id=$1 AND revision=$2',[id,input.from]);
       check(record,404,'Revision unavailable');
       const patch=Object.fromEntries(Object.entries(record.after_state.fields).filter(([key])=>
-        fields.has(key)&&!['variants','prices','cost'].includes(key)));
+        fields.has(key)&&!['variants','prices','cost','promotion'].includes(key)));
       return save(c,id,actor,{operation:input.operation,revision:input.revision,reason:input.reason,patch});
-    })
+      });
+    }
   };
 }

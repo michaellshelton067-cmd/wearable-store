@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import pg from 'pg';
 
-test('private products require scoped staff, hide costs and serialize revisions', {timeout:60000}, async()=>{
+test('private products require scoped staff, hide costs and serialize revisions', {timeout:150000}, async()=>{
   assert.equal(process.env.STACK_CI_TEST,'true');
   const database='wearable_product_ci';
   const pool=new pg.Pool({database,host:'127.0.0.1',user:'ci'});
@@ -49,6 +49,8 @@ test('private products require scoped staff, hide costs and serialize revisions'
     assert.equal((await call(0,url,cost)).status,403);
     assert.equal((await call(2,url,cost,reader)).status,403);
     assert.equal((await call(2,url,cost)).status,200);
+    assert.equal((await call(2,url,cost)).status,200);
+    assert.equal((await call(2,url,{...cost,reason:'Different request'})).status,409);
     assert.equal((await (await call(0)).json()).fields.cost,undefined);
     assert.equal((await (await call(2)).json()).fields.cost,revision+1);
     const edits=[0,1].map(()=>({...change({description:randomUUID()}),revision:revision+1}));
@@ -63,7 +65,7 @@ test('private products require scoped staff, hide costs and serialize revisions'
       const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome'});
       try{
         const tab=await browser.newPage({viewport:{width:390,height:844}});
-        tab.setDefaultTimeout(8000);
+        tab.setDefaultTimeout(20000);
         await tab.goto(base+'/admin/products');
         await tab.fill('#token',editor);
         await tab.click('#connect');
@@ -88,12 +90,20 @@ test('private products require scoped staff, hide costs and serialize revisions'
         const description='Updated '+randomUUID();
         await tab.fill('#product-edit [name=description]',description);
         await tab.getByLabel('Reason for change',{exact:true}).first().fill('Browser check');
+        const latest=await (await call(0)).json();
+        assert.equal((await call(1,url,{...change({description:'Concurrent '+randomUUID()}),revision:latest.revision})).status,200);
         await tab.locator('#product-edit').getByText('Save draft').click();
+        const keep=tab.getByLabel('Keep my description',{exact:false});
+        await keep.waitFor();
+        assert.equal(await keep.isChecked(),false);
+        await keep.check();
+        await tab.getByRole('button',{name:'Apply checked fields to this revision'}).click();
         await tab.waitForSelector('#product-edit form',{state:'detached'});
         assert.equal((await (await call(0)).json()).fields.description,description);
         await tab.click('#discover-link');
         await tab.waitForSelector('#discoverability article');
         assert.equal(await tab.locator('#discoverability article').count(),1);
+        assert.match(await tab.locator('#discoverability').innerText(),/Keyword mapping/);
         await tab.locator('#discoverability select').selectOption('blocker');
         assert.equal(await tab.locator('#discoverability article').count(),1);
         await tab.locator('#discoverability article button').first().click();

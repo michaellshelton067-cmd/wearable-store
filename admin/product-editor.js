@@ -60,7 +60,7 @@ export function productEditor({api,node,$,refresh}){
     function addVariant(v={}){
       const wrap=node('div'),fields={};
       wrap.append(node('strong',v.id||'New variant'));
-      for(const [key,text] of Object.entries({options:'Options',sku:'SKU',gtin:'GTIN',mpn:'MPN',media:'Schematic override',retired:'Retire'})){
+      for(const [key,text] of Object.entries({options:'Options',sku:'SKU',gtin:'GTIN',mpn:'MPN',width:'Width mm',height:'Height mm',length:'Length mm',weight:'Weight g',media:'Schematic override',retired:'Retire'})){
         if(!v.id&&key==='retired')continue;
         const label=node('label',text);
         const field=node(key==='options'?'textarea':key==='media'?'select':'input');
@@ -80,12 +80,13 @@ export function productEditor({api,node,$,refresh}){
         data.options=Object.fromEntries(pairs);
         if(pairs.some(pair=>pair.length!==2)||Object.keys(data.options).length!==pairs.length)data.options={};
         for(const key of ['sku','gtin','mpn','media'])if(fields[key].value)data[key]=fields[key].value.trim();
+        for(const key of ['width','height','length','weight'])if(fields[key].value)data[key]=Number(fields[key].value);
         if(fields.retired?.checked)data.retired=true;
         return data;
       }
       records.push(read);matrix.append(wrap);
     }
-    if(!id)matrix.append(button('Add variant',()=>{addVariant();form.oninput();}));
+    matrix.append(button('Add variant',()=>{addVariant();form.oninput();}));
     if(id)for(const variant of original.variants||[])addVariant(variant);
     const pricing=node('fieldset'),offers=[];
     pricing.hidden=true;
@@ -135,6 +136,19 @@ export function productEditor({api,node,$,refresh}){
         }
         pricing.append(group);
       }
+    }
+    const promoInputs={};
+    if(id&&row.pricing&&original.variants?.length){
+      const block=node('fieldset');block.append(node('legend','Native draft price list / USD'));
+      for(const key of ['variant','amount','start','end']){
+        const label=node('label',key==='amount'?'Promotion cents':key);
+        const input=node(key==='variant'?'select':'input');
+        if(key==='variant')for(const variant of original.variants)input.add(new Option(variant.sku,variant.id));
+        else input.type=key==='amount'?'number':'datetime-local';
+        promoInputs[key]=input;label.append(input);block.append(label);
+      }
+      if(original.priceList)block.append(node('p','Last draft list '+original.priceList));
+      pricing.append(block);
     }
     const inventory=node('fieldset');inventory.hidden=true;
     inventory.append(node('legend','Medusa inventory'));
@@ -222,6 +236,17 @@ export function productEditor({api,node,$,refresh}){
         library.replaceChildren();
         for(const asset of result.items){
           const line=node('p',asset.filename+' ? '+asset.width+' ? '+asset.height+' ? '+asset.rights+' ? '+asset.sizes.join(', '));
+          line.append(button('Review crop',async()=>{
+            try{
+              const {thumbnail}=await api('products/'+id+'/assets',{method:'POST',body:JSON.stringify({action:'thumbnail',asset:asset.asset})});
+              const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(thumbnail),c=>c.charCodeAt(0))],{type:'image/webp'}));
+              const canvas=node('canvas');
+              canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Crop of '+asset.filename);
+              canvas.width=canvas.height=Math.min(bitmap.width,200);
+              canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+              bitmap.close();line.querySelector('canvas')?.remove();line.prepend(canvas);
+            }catch{message.textContent='Crop unavailable. Check the CMS connection.';}
+          }));
           line.append(asset.approved?button('Assign',()=>{
             if(!gallery.some(g=>g.asset===asset.asset)){
               gallery.push({asset:asset.asset,role:gallery.length?'detail':'primary',alt:''});draw();form.oninput();
@@ -382,7 +407,12 @@ export function productEditor({api,node,$,refresh}){
       }
       if(id&&JSON.stringify(gallery)!==JSON.stringify(original.gallery||[]))data.gallery=gallery;
       const proposals=offers.map(read=>read()).filter(Boolean);
-      if(proposals.length)data.prices=proposals;
+      if(proposals.length&&JSON.stringify(proposals)!==JSON.stringify(original.prices))data.prices=proposals;
+      if(promoInputs.amount?.value){
+        const iso=input=>input.value?new Date(input.value).toISOString():'';
+        data.promotion={variant:promoInputs.variant.value,amount:Number(promoInputs.amount.value),
+          start:iso(promoInputs.start),end:iso(promoInputs.end)};
+      }
       return data;
     }
     const reason=node('input'),label=node('label','Reason for change');
@@ -412,9 +442,9 @@ export function productEditor({api,node,$,refresh}){
     async function submit(archive){
       if(!reason.reportValidity())return;
       const patch=values();
-      if(id)for(const key of Object.keys(patch))if(key==='variants'?patch[key].length===original.variants.length&&patch[key].every((v,i)=>{
+      if(id)for(const key of Object.keys(patch))if(key==='variants'?patch[key].length===(original.variants||[]).length&&patch[key].every((v,i)=>{
           const old=original.variants[i];
-          return ['id','sku','gtin','mpn','media'].every(k=>v[k]===old[k])&&!!v.retired===!!old.retired&&
+          return ['id','sku','gtin','mpn','media','width','height','length','weight'].every(k=>v[k]===old[k])&&!!v.retired===!!old.retired&&
             JSON.stringify(v.options)===JSON.stringify(old.options);
         }):patch[key]===original[key])delete patch[key];
       const change={operation,revision:id?row.revision:0,reason:reason.value,
@@ -423,7 +453,32 @@ export function productEditor({api,node,$,refresh}){
       try{
         await api(id?'products/'+id:'products',{method:id?'PATCH':'POST',body:JSON.stringify(change)});
         close(true);await refresh();
-      }catch(error){status.textContent=error.message;save.disabled=false;}
+      }catch(error){
+        status.textContent=error.message;save.disabled=false;
+        if(id&&/revision conflict/i.test(error.message)){
+          const latest=await api('products/'+id).catch(()=>null);
+          if(!latest)return;
+          const compare=node('section');
+          compare.append(node('h4','Review changes against revision '+latest.revision));
+          const chosen=[];
+          for(const [key,value] of Object.entries(patch)){
+            const label=node('label','Keep my '+key+' '+JSON.stringify(value)+' / saved '+JSON.stringify(latest.fields[key]??null));
+            const keep=node('input');keep.type='checkbox';
+            keep.checked=JSON.stringify(original[key])===JSON.stringify(latest.fields[key]);
+            label.prepend(keep);compare.append(label);chosen.push([key,keep]);
+          }
+          compare.append(button('Apply checked fields to this revision',async()=>{
+            if(!reason.reportValidity())return;
+            const patch=Object.fromEntries(chosen.filter(([,keep])=>keep.checked).map(([key])=>[key,change.patch[key]]));
+            try{
+              await api('products/'+id,{method:'PATCH',body:JSON.stringify({operation:crypto.randomUUID(),
+                revision:latest.revision,patch,reason:reason.value})});
+              close(true);await refresh();
+            }catch(failure){status.textContent=failure.message;}
+          }),button('Discard edits and reload',()=>{close(true);render(latest);}));
+          status.append(compare);
+        }
+      }
     }
     form.onsubmit=event=>{event.preventDefault();submit(false);};
     if(id){
@@ -469,6 +524,17 @@ export function productEditor({api,node,$,refresh}){
         for(const [key,value] of Object.entries(settings))if(reusable.includes(key))controls.get(key).input.value=value;
         form.oninput();
       }}));
+    if(id&&original.category&&row.categoryState){
+      const state=row.categoryState;
+      main.append(button((state.archived?'Restore':'Archive')+' category '+original.category,async()=>{
+        if(!reason.reportValidity()||!confirm('Change this category for all products?'))return;
+        try{
+          await api('products/category',{method:'POST',body:JSON.stringify({operation:crypto.randomUUID(),
+            category:original.category,archived:!state.archived,revision:state.revision,reason:reason.value})});
+          status.textContent='Category updated. Reload for revised checks.';
+        }catch(error){status.textContent=error.message;}
+      }));
+    }
     const previewPage=id&&row.discovery?.pages?.find(p=>p.canonical);
     if(previewPage){
       const link=node('a','Preview approved private page');link.href=previewPage.canonical;link.target='_blank';link.rel='noopener noreferrer';

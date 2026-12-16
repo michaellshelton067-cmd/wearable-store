@@ -43,6 +43,11 @@ test('Payload originals and rights stay private through assignment, replacement 
       const upload={action:'upload',filename:'test.png',rights:'Disposable generated rectangle',bytes:image.toString('base64')};
       const {asset}=await assets(upload);
       created.push(asset);
+      const review=await assets({action:'thumbnail',asset},reviewer);
+      assert.deepEqual(Object.keys(review),['thumbnail']);
+      const thumbnail=await sharp(Buffer.from(review.thumbnail,'base64')).metadata();
+      assert.equal(thumbnail.format,'webp');
+      assert.equal(thumbnail.width,400);
       assert.equal((await assets(upload)).duplicate,true);
       await assert.rejects(assets({action:'approve',asset}));
       await assert.rejects(assign(asset,revision+i),/approval/);

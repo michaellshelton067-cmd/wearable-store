@@ -124,3 +124,30 @@ CREATE TABLE IF NOT EXISTS wearable_draft.product_adjustment (
   state text NOT NULL CHECK(state IN ('pending','checking','confirmed','conflict')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS wearable_draft.product_edit_request (
+  operation uuid PRIMARY KEY,
+  actor text NOT NULL,
+  product_id text NOT NULL REFERENCES wearable_draft.product_identity,
+  request jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS wearable_draft.product_search_observation (
+  id text PRIMARY KEY REFERENCES wearable_draft.product_identity,
+  mapping text NOT NULL,
+  checked_at timestamptz NOT NULL DEFAULT now(),
+  search jsonb,
+  indexing text
+);
+
+CREATE TABLE IF NOT EXISTS wearable_draft.category_event (
+  operation uuid PRIMARY KEY,
+  name text NOT NULL,
+  revision integer NOT NULL,
+  archived boolean NOT NULL,
+  actor text NOT NULL,
+  reason text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(name,revision)
+);
