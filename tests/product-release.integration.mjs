@@ -121,7 +121,16 @@ test('private revision survives a lost Payload acknowledgement and activates onc
         const report=await store.read(tea.id,actor);
         assert.deepEqual(report.readiness[0].issues.filter(i=>i.severity==='blocker'),[]);
         await store.releases.transition(tea.id,actor,submission);
-        assert.equal((await store.releases.transition(tea.id,approver,{...submission,action:'approve'})).state,'active');
+        const scheduled=await store.releases.transition(tea.id,approver,{...submission,action:'approve',
+          due:new Date(Date.now()+60000).toISOString()});
+        assert.equal(scheduled.state,'scheduled');
+        await assert.rejects(store.save(tea.id,actor,{revision:next.revision,operation:randomUUID(),
+          reason:'Pending schedule',patch:{name:'Disallowed'}}),/Reconcile scheduled/);
+        // Advance only this disposable job's due time, never the machine clock.
+        await pool.query("UPDATE wearable_draft.product_release SET due=now() WHERE operation=$1 AND state='scheduled'",[submission.operation]);
+        await Promise.all([store.releases.tick(),store.releases.tick()]);
+        const activation=await pool.query('SELECT state,attempts FROM wearable_draft.product_release WHERE operation=$1',[submission.operation]);
+        assert.deepEqual(activation.rows,[{state:'active',attempts:1}]);
       }
       const {verifyRender}=await import('./product-render.mjs');
       await store.save(id,actor,{revision:input.revision,operation:randomUUID(),reason:'Unapproved change',
