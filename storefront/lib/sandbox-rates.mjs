@@ -10,12 +10,19 @@ function address(value){
 export async function sandboxRates(cart,input,{env=process.env,fetchImpl=fetch}={}){
  if(env.CHECKOUT_SANDBOX_ENABLED!=='true'||env.RAILWAY_PUBLIC_DOMAIN||env.RAILWAY_TCP_PROXY_DOMAIN)
   throw Error('Sandbox rates disabled');
- const destination={country:input.country,state:input.state,postalCode:input.postalCode,
-  city:address(input.city),street1:address(input.street1)};
  const lines=cart.lines.map(line=>{
   if(line.price_basis!=='entered-draft')throw Error('Missing entered draft price');
   return {sku:'OR5-'+line.id.toUpperCase()+'-'+line.size,quantity:line.qty,unitPriceCents:line.draft_unit_cents};
  });
+ return sandboxLineRates(lines,input,{env,fetchImpl});
+}
+
+// Only server-validated cart lines belong here. A line reference can be a native variant ID.
+export async function sandboxLineRates(lines,input,{env=process.env,fetchImpl=fetch}={}){
+ if(env.CHECKOUT_SANDBOX_ENABLED!=='true'||env.RAILWAY_PUBLIC_DOMAIN||env.RAILWAY_TCP_PROXY_DOMAIN)
+  throw Error('Sandbox rates disabled');
+ const destination={country:input.country,state:input.state,postalCode:input.postalCode,
+  city:address(input.city),street1:address(input.street1)};
  const origin=JSON.parse(env.SHIPPO_TEST_ORIGIN);
  const parcel=JSON.parse(env.SHIPPO_TEST_PARCEL);
  const units=lines.reduce((sum,line)=>sum+line.quantity,0);

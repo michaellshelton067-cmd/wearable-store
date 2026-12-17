@@ -63,3 +63,69 @@ test('product button appears only for eligible local variants in stock',async()=
  for(const [config,available] of [[env,0],[{...env,MEDUSA_CART_VARIANT_IDS:'variant_other'},1],[{...env,NATIVE_CART_SANDBOX_ENABLED:'false'},1]])
    assert.doesNotMatch(await (await product(config,available)).text(),/Add to test cart/);
 });
+
+const estimateEnv={...env,PRODUCT_CATALOG_URL:'http://127.0.0.1:8197',PRODUCT_ADMIN_URL:undefined,
+ CHECKOUT_SANDBOX_ENABLED:'true',SHIPPO_TEST_TOKEN:'shippo_test_fixture',STRIPE_TEST_SECRET_KEY:'sk_test_fixture',
+ SHIPPO_TEST_ORIGIN:'{"country":"US"}',SHIPPO_TEST_PARCEL:'{"weight":"1","mass_unit":"oz"}'};
+const estimate='action=estimate&revision=3&city=Exampletown&street1=100+Test+Way&state=pa&postalCode=19001';
+const item={variantId:'variant_test',quantity:2,name:'Band',valid:true,limit:4,amount:2468};
+const summary={revision:3,items:[item],subtotal:2468};
+function quoteFixture(){
+ const requests=[];
+ const fetchImpl=async(url,init)=>{
+  requests.push([url,init]);
+  if(url==='https://api.goshippo.com/shipments/')return Response.json({test:true,rates:[
+    {provider:'Test <carrier>',servicelevel:{name:'Ground'},object_id:'private-rate-id',amount:'5.02',currency:'USD'}]});
+  if(url==='https://api.stripe.com/v1/tax/calculations')return Response.json({id:'taxcalc_fixture',livemode:false,currency:'usd',tax_amount_exclusive:120});
+  throw Error('Unexpected request');
+ };
+ return {requests,options:{env:estimateEnv,authenticate,run:async()=>summary,fetchImpl}};
+}
+test('delivery estimate uses signed-in cart quantities and amounts, without an order or browser-provided totals',async()=>{
+ const {requests,options}=quoteFixture();
+ assert.match(await (await cartPage(req(),options)).text(),/Estimate shipping and tax/);
+ const reads=[];
+ const response=await cartPage(req(estimate),{...options,run:async(pool,session,native,action)=>{
+   reads.push([session.customerId,action]);return summary;
+ }});
+ assert.equal(response.status,200);
+ assert.deepEqual(reads,[['cus_owner',undefined],['cus_owner',undefined]]);
+ assert.equal(requests.length,2);
+ const shipment=JSON.parse(requests[0][1].body),body=requests[1][1].body;
+ assert.equal(shipment.parcels.length,2);assert.equal(shipment.address_to.state,'PA');
+ assert.equal(body.get('line_items[0][amount]'),'2468');
+ assert.equal(body.get('line_items[0][reference]'),'variant_test');
+ assert.equal(body.get('shipping_cost[amount]'),'502');
+ const h=await response.text();
+ for(const value of ['USD 24.68','USD 5.02','USD 1.20','USD 30.90','Test &lt;carrier&gt;','No order was placed'])assert.ok(h.includes(value),value);
+ assert.doesNotMatch(h,/sk_test|shippo_test|private-rate-id|taxcalc_fixture|Exampletown|Test Way|19001|cus_owner/);
+ assert.match(response.headers.get('cache-control'),/no-store/);
+});
+test('malformed, disabled, cross-origin, anonymous, stale and throttled estimates stop before providers',async()=>{
+ const {requests,options}=quoteFixture();
+ for(const invalid of [estimate+'&price=1',estimate+'&variant=variant_test',estimate+'&state=CA',estimate+'&action=add',
+   estimate.replace('pa&','xx&'),estimate.replace('19001','bad'),estimate.replace('Exampletown','%0A')])
+   assert.equal((await cartPage(req(invalid),options)).status,400);
+ for(const patch of [{CHECKOUT_SANDBOX_ENABLED:'false'},{SHIPPO_TEST_TOKEN:'wrong'},{STRIPE_TEST_SECRET_KEY:'wrong'}]){
+  const disabled={...options,env:{...estimateEnv,...patch}};
+  assert.equal((await cartPage(req(estimate),disabled)).status,404);
+  assert.doesNotMatch(await (await cartPage(req(),disabled)).text(),/Estimate shipping and tax/);
+ }
+ assert.equal((await cartPage(req(estimate,{origin:'null'}),options)).status,403);
+ assert.equal((await cartPage(req(estimate),{...options,authenticate:async()=>{throw Error('Authentication required');}})).status,401);
+ assert.equal((await cartPage(req(estimate.replace('revision=3','revision=2')),options)).status,409);
+ const limited=async()=>({session:{customerId:'cus_owner'},pool:{query:async()=>({rows:[{attempts:6}]})}});
+ assert.equal((await cartPage(req(estimate),{...options,authenticate:limited})).status,429);
+ assert.equal(requests.length,0);
+});
+test('estimates fail closed if rates are missing or cart contents change during a quote',async()=>{
+ for(const change of [{revision:4},{subtotal:null},{items:[{...item,valid:false}]},
+   {items:[{...item,amount:2600}],subtotal:2600},{items:[{...item,quantity:1}]}]){
+   const {requests,options}=quoteFixture();let reads=0;
+   const r=await cartPage(req(estimate),{...options,run:async()=>reads++?{...summary,...change}:summary});
+   assert.equal(r.status,409);assert.equal(requests.length,2);assert.doesNotMatch(await r.text(),/Estimated total/);
+ }
+ const {options}=quoteFixture();
+ const r=await cartPage(req(estimate),{...options,fetchImpl:async()=>Response.json({test:true,rates:[]})});
+ assert.equal(r.status,503);assert.doesNotMatch(await r.text(),/Estimated total/);
+});

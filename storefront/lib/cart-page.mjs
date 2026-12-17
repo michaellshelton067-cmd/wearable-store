@@ -1,3 +1,4 @@
+import {estimateSection,estimateInput,ratesConfigured,cartEstimate} from './cart-estimate.mjs';
 import {createHash} from 'node:crypto';
 import {CartConflict,customerCart} from '../../src/customer-cart.mjs';
 import {nativeSandboxCart,OfferUnavailable} from '../../src/native-sandbox-cart.mjs';
@@ -9,7 +10,7 @@ import {localCartEnabled} from './cart-config.mjs';
 const reply=(body,status=200)=>html('en','Your cart','','<main class="shop-main"><div class="intro"><h1>Your cart</h1></div>'+
   body+'<p><a href="/collection">Continue shopping</a></p></main>',brandProfile('default'),false,true,status);
 const hidden=(name,value)=>'<input type="hidden" name="'+name+'" value="'+esc(value)+'">';
-function renderCart({revision,items,subtotal}){
+function renderCart({revision,items,subtotal},env,rates){
   if(!items.length)return reply('<p>Your cart is empty.</p>');
   const rows=items.map(item=>{
     const name=esc(item.name);
@@ -22,6 +23,7 @@ function renderCart({revision,items,subtotal}){
       '<form method="post" action="/cart">'+common+'<button type="submit" class="remove" name="action" value="remove" aria-label="Remove '+name+'">Remove</button></form></div></li>';
   }).join('');
   return reply('<ul class="cart-lines">'+rows+'</ul>'+(subtotal===null?'':'<p class="cart-total">Item subtotal <strong>'+usd(subtotal)+'</strong></p>')+
+    (ratesConfigured(env)&&subtotal!==null&&items.every(i=>i.valid&&i.amount>0)&&items.reduce((n,i)=>n+i.quantity,0)<=20?estimateSection(revision,rates):'')+
     '<p class="notice">Test cart only. Checkout is disabled.</p>');
 }
 
@@ -39,6 +41,7 @@ async function parseForm(request){
   }
   const data=new URLSearchParams(Buffer.concat(chunks).toString());
   const kind=data.get('action'),variantId=data.get('variant'),rev=data.get('revision'),q=data.get('quantity');
+  if(kind==='estimate')return estimateInput(data);
   if(!['add','set','remove'].includes(kind)||!variantId||!/^variant_[A-Za-z0-9_-]{1,120}$/.test(variantId))return null;
   const keys=['action','variant',...(kind==='add'?[]:['revision']),...(kind==='set'?['quantity']:[])];
   if(data.size!==keys.length||keys.some(k=>data.getAll(k).length!==1))return null;
@@ -71,17 +74,25 @@ export async function cartPage(request,{env=process.env,fetchImpl=fetch,authenti
   if(write&&request.headers.get('content-type')?.split(';')[0].trim()!=='application/x-www-form-urlencoded')return fail(415);
   try{
     const action=write?await parseForm(request):null;
-    if(write&&(!action||!env.MEDUSA_CART_VARIANT_IDS.split(',').includes(action.variantId)))return fail(400);
+    if(write&&!action)return fail(400);
+    const estimating=action?.kind==='estimate';
+    if(estimating&&!ratesConfigured(env))return fail(404);
+    if(write&&!estimating&&!env.MEDUSA_CART_VARIANT_IDS.split(',').includes(action.variantId))return fail(400);
     const {session,pool}=await authenticate();
-    if(write&&!await permitWrite(pool,session.customerId))return reply('<p role="alert">Too many changes. Try again in a minute.</p>',429);
+    if(write&&!estimating&&!await permitWrite(pool,session.customerId))return reply('<p role="alert">Too many changes. Try again in a minute.</p>',429);
     const native=nativeSandboxCart({env,fetchImpl,resolveOffer:async id=>{
       const r=await readProductProjection('/cart-offer/'+id,env,fetchImpl);
       if(r.status===404)return null;
       if(!r.ok)throw Error('Unavailable offer');
       return r.json();
     }});
+    if(estimating){
+      const estimate=await cartEstimate({read:()=>run(pool,session,native),session,pool,action,env,fetchImpl});
+      if(!estimate)return reply('<p role="alert">Too many estimates. Try again in 15 minutes.</p>',429);
+      return renderCart(estimate.cart,env,estimate.rates);
+    }
     const result=await run(pool,session,native,action);
-    return write?new Response(null,{status:303,headers:{...headers,Location:'/cart'}}):renderCart(result);
+    return write?new Response(null,{status:303,headers:{...headers,Location:'/cart'}}):renderCart(result,env);
   }catch(error){
     if(error.message==='Authentication required')return reply('<p><a href="/account">Sign in</a> to use your test cart.</p>',401);
     if(error instanceof OfferUnavailable)return reply('<p role="alert">The current price or stock does not support this selection. <a href="/cart">Review your cart</a>.</p>',409);

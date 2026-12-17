@@ -333,3 +333,9 @@ Local Node 22.24.0 checks passed for the Payload import map, TypeScript, databas
 Added a standalone loopback reader, restricted PostgreSQL views and separate authorization for approved Payload derivatives. Node 22 tests passed with a disposable Medusa product, generated test swatch, Payload, Redis and PostgreSQL. Direct access to proposals and releases was denied for both limited roles. The reader could not query sessions and the customer role could not query the release view. The connected media test denied seven other actions, unapproved content and wrong-product access. No hosted migration or credentials were used.
 
 The storefront health check returned released-products with the staff server off. A Chromium 133 run timed out waiting for customer sign-in. The same connected cart script passed in Chromium 158 with the secure cookie checks intact, including quantity changes, isolation, re-login, stale and cross-origin rejection, removal and both viewport checks. Older browser compatibility remains unverified.
+
+## 2026-12-17 | SF-10 | Owned cart estimates
+
+Added optional delivery and tax estimates to the authenticated disposable cart. Tests cover server prices, form restrictions, session and origin checks, throttling, missing rates and changes while a quote is in flight. Shippo and Stripe Tax responses were simulated. No external acceptance, live payments or orders.
+
+Local results for the combined development snapshot were 148 root tests, 41 storefront tests, 4 cart integration tests, 3 PostgreSQL tests, 20 payment tests and 1 CMS image permissions test passed. Storefront and CMS builds passed. Four npm audits returned zero high or critical findings, with five moderate findings in the Payload dependency tree. Hosted CI is skipped. Next, verify provider sandbox responses, create exactly one sandbox order on repeated submission and confirm its handoff to order administration. No release, payment activation, DNS or hosted service changes.
