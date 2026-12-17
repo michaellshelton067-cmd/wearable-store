@@ -43,7 +43,13 @@ try{
     });
     assert.deepEqual(issues,[]);
   }
+  const portLabel='Local server · Port '+new URL(origin).port;
+  const plain=await browser.newPage({javaScriptEnabled:false});
+  await plain.goto(origin+'/admin/products');
+  assert.equal(await plain.locator('#products,#orders,#overview,#payments,#editor').count(),0);
+  await plain.close();
   await page.goto(origin+'/admin');
+  assert.equal(await page.textContent('#login .local-port'),portLabel);
   assert.equal((await page.textContent('.wordmark')).trim(),'rogercms');
   assert.equal(await page.textContent('.eyebrow'),'Rogercms.com');
   await scan();
@@ -64,7 +70,8 @@ try{
     assert.equal(await page.locator('#sidebar a[aria-current=page]').count(),1);
     assert.equal(await page.locator('#screen-error').textContent(),'');
     assert.equal(await page.title(),await page.textContent('#screen-title')+' · rogercms');
-    assert.equal(await page.locator('#panel-bank').count(),0);
+    assert.equal(await page.locator('#admin-screens').count(),0);
+    assert.equal(await page.textContent('#sidebar .local-port'),portLabel);
     assert.equal(await page.locator('main h1:visible').count(),1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),id);
   }
@@ -140,6 +147,13 @@ try{
   page.once('dialog',d=>d.accept());
   await page.click('#products-link');
   await screen('products','/admin/products');
+  // A fresh launch opens this URL directly, without a previous overview visit.
+  await page.reload();
+  await page.waitForSelector('#login');
+  await page.fill('#token',token);
+  await page.press('#token','Enter');
+  await screen('products','/admin/products');
+  assert.equal(await page.locator('#overview,#orders,#media,#payments,#catalog,#editor,#audit').count(),0);
   await page.goto(origin+'/admin/products#orders');
   await screen('orders','/admin/orders');
   await page.goto(origin+'/admin#orders');

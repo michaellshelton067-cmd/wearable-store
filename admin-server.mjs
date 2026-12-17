@@ -4,6 +4,9 @@ import {productActor,ProductError} from './src/product-workspace.mjs';
 import {checkPaymentIP} from './src/payment-staff.mjs';
 import {CustomerError} from './src/admin-customers.mjs';
 import http from 'node:http';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {join} from 'node:path';
 import {reconcileInventory} from './src/provider-status.mjs';
 import { adminRuntime,adminRole,canAccess,isAllowedRequest } from './src/admin-runtime.mjs';
 import { readFile,mkdir } from 'node:fs/promises';
@@ -18,9 +21,13 @@ import { orderMonitor } from './src/order-monitor.mjs';
 import { projectEditorial } from './src/editorial-projection.mjs';
 import { seoReadiness, structuredDataPreview } from './src/seo-readiness.mjs';
 const runtime=adminRuntime();
-const port=runtime.port;
+// Ask the OS for an unused loopback port so an older checkout cannot
+// answer the browser opened for this process. Hosted startup is unchanged.
+const openLocal=process.argv.includes('--open');
+if(openLocal&&runtime.privateMode)throw Error('admin:open is for local use only');
+const port=openLocal?0:runtime.port;
 await mkdir(new URL('./.local-data/',import.meta.url),{recursive:true,mode:0o700});
-const dbPath=process.env.DRAFT_DB||new URL('./.local-data/drafts.sqlite',import.meta.url).pathname;
+const dbPath=process.env.DRAFT_DB||fileURLToPath(new URL('./.local-data/drafts.sqlite',import.meta.url));
 const usePostgres=process.env.DRAFT_STORAGE==='postgres';
 if(process.env.DRAFT_STORAGE&&!['sqlite','postgres'].includes(process.env.DRAFT_STORAGE))throw Error('Invalid DRAFT_STORAGE');
 async function connect(){
@@ -228,5 +235,22 @@ const asset=path==='/routes.mjs'?['routes.mjs','text/javascript']:path==='/produ
  }catch(e){const known=/^(Expected revision|Unknown or immutable field|No changes|Invalid |Source note|Unknown SKU|Unknown page|Revision conflict|Record the source|GTIN already assigned|Request too large|Provide nonnegative)/.test(e.message);if(runtime.privateMode&&!known){console.error('Private admin request failed');return json(res,500,{error:'Request failed'});}return json(res,e.message.startsWith('Revision conflict')?409:400,{error:e.message});}});
 server.requestTimeout=20000;server.headersTimeout=10000;
 const bind=process.env.CI==='true'&&process.env.STACK_CI_TEST==='true'?'127.0.0.1':runtime.bind;
-server.listen(port,bind,()=>{if(runtime.privateMode)console.log('Private admin ready on port '+server.address().port);else console.log('Private admin: http://127.0.0.1:'+server.address().port+'\nSession token: '+runtime.token);});
+server.listen(port,bind,()=>{
+ const boundPort=server.address().port;
+ if(runtime.privateMode){
+  console.log('Private admin ready on port '+boundPort);
+  return;
+ }
+ const origin='http://127.0.0.1:'+boundPort;
+ console.log('Private admin: '+origin+'\nSession token: '+runtime.token);
+ if(!openLocal)return;
+ const url=origin+'/admin/products';
+ console.log('Open rogercms: '+url+'\nKeep this window open. Press Ctrl+C to stop this instance.');
+ // Never pass the session token to the browser, shell or URL.
+ if(process.platform==='win32'&&process.env.SystemRoot&&process.env.CI!=='true'){
+  const browser=spawn(join(process.env.SystemRoot,'explorer.exe'),[url],{stdio:'ignore',windowsHide:true});
+  browser.on('error',()=>console.warn('Open the rogercms link above in your browser.'));
+  browser.unref();
+ }
+});
 for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(async()=>{try{if(stores.close)await stores.close();else{editorial.close();db.close();}}finally{process.exit(0);}});setTimeout(()=>process.exit(1),8000).unref();});

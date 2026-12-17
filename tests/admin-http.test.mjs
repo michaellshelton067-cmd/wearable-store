@@ -93,3 +93,46 @@ test('local administration enforces authentication, origin, revision and draft-o
   assert.ok(!JSON.stringify(log).includes('Sensitive note'));
  }finally{const exited=once(child,'exit');child.kill();await exited;rmSync(dir,{recursive:true,force:true});}
 });
+
+test('local admin:open selects a fresh port while an older instance is listening', {timeout:15000}, async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'roger admin '));
+ const children=[];
+ async function start(port,args){
+  const child=spawn(process.execPath,['admin-server.mjs',...args],{
+   env:{...process.env,CI:'true',ADMIN_MODE:'local',ADMIN_PORT:port,DRAFT_STORAGE:'sqlite',
+    DRAFT_DB:join(dir,'drafts.sqlite')},stdio:['ignore','pipe','ignore']
+  });
+  children.push(child);
+  return new Promise((resolve,reject)=>{
+   let output='';
+   child.once('error',reject);
+   child.once('exit',()=>reject(Error('Local admin stopped before startup')));
+   child.stdout.on('data',chunk=>{
+    output+=chunk;
+    const login=output.match(/Private admin: (http:\/\/127\.0\.0\.1:\d+)\s+Session token: ([a-f0-9]{64})/);
+    const link=output.match(/Open rogercms: (\S+)\s/);
+    if(login&&(!args.length||link))resolve({origin:login[1],token:login[2],link:link?.[1]});
+   });
+  });
+ }
+ try{
+  const old=await start('0',[]);
+  const fresh=await start(new URL(old.origin).port,['--open']);
+  assert.notEqual(old.origin,fresh.origin);
+  assert.equal(fresh.link,fresh.origin+'/admin/products');
+  const res=await fetch(fresh.link);
+  assert.equal(res.status,200);
+  assert.match(await res.text(),/<template id="admin-screens">/);
+  const session=(origin,token)=>fetch(origin+'/api/admin/session',{headers:{Authorization:'Bearer '+token}});
+  assert.equal((await session(fresh.origin,old.token)).status,401);
+  assert.equal((await session(fresh.origin,fresh.token)).status,200);
+  assert.equal((await session(old.origin,old.token)).status,200);
+ }finally{
+  await Promise.all(children.map(async child=>{
+   if(child.exitCode!==null||child.signalCode!==null)return;
+   const exited=once(child,'exit');
+   child.kill();await exited;
+  }));
+  rmSync(dir,{recursive:true,force:true});
+ }
+});

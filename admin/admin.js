@@ -2,7 +2,11 @@ import {adminRoute} from '/routes.mjs';
 import {setupProducts} from '/products.js';
 import {setupOperations} from '/payment-operations.js';
 import {setupCustomers} from '/customers.js';
-const controls=new Map(Array.from(document.querySelectorAll('#panel-bank [id]'),el=>[el.id,el]));
+const screens=document.getElementById('admin-screens').content;
+const controls=new Map(Array.from(screens.querySelectorAll('[id]'),el=>[el.id,el]));
+if(location.hostname==='127.0.0.1'){
+ for(const label of document.querySelectorAll('.local-port'))label.textContent='Local server · Port '+location.port;
+}
 const $=id=>document.getElementById(id)||controls.get(id);
 let readOnly=true,token='',rows=[],selected=null;const edit=$('edit'),fmt=v=>v===null?'—':(v/100).toFixed(2);const moneyFields=['price_cents','cost_cents','shipping_cents','fees_cents','ads_cents','returns_reserve_cents'];
 function paymentProof(){
@@ -57,7 +61,7 @@ $('connect').onclick=async()=>{
   const {role}=await api('session');
   readOnly=role!=='editor';
   $('session-role').textContent=readOnly?'Read-only':'Editor session';
-  for(const field of document.querySelectorAll('#seo-form input,#seo-form textarea,#seo-form button,#media-view,#media-alt,#media-caption,#media-form button')){
+  for(const field of screens.querySelectorAll('#seo-form input,#seo-form textarea,#seo-form button,#media-view,#media-alt,#media-caption,#media-form button')){
    field.disabled=readOnly;
   }
   const features=readOnly?{}:await api('features').catch(()=>({}));
@@ -638,7 +642,7 @@ addEventListener('keydown',event=>{
 });
 // Keep a single screen in the workspace. Detached forms keep their controls
 // and listeners, while the session token stays in this document's memory.
-const pages=new Map(Array.from($('panel-bank').children,page=>[page.id,page]));
+const pages=new Map(Array.from(screens.children,page=>[page.id,page]));
 const links=Array.from($('sidebar').querySelectorAll('a'));
 const titles={
  overview:['Store','overview','Review your catalog, content and store connections.'],
@@ -663,7 +667,7 @@ function normalizeAddress(index){
  history.replaceState(state,'',legacy?.pathname||location.pathname+location.search);
 }
 function initializeScreens(){
- $('panel-bank').remove();
+ $('admin-screens').remove();
  position=history.state?.position??0;
  normalizeAddress(position);
  history.scrollRestoration='manual';

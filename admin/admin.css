@@ -50,6 +50,8 @@ body:has(#login[hidden]) main{margin-left:var(--side)}
 main{padding:var(--top) 0 0;min-width:0}
 #login{position:relative;isolation:isolate;display:grid;align-items:center;min-height:calc(94vh - var(--top));padding:60px 9%;overflow:hidden}
 .sign-in{max-width:395px}
+.local-port:not(:empty){display:block;font-size:12px;margin-top:6px;color:var(--sub);font-variant-numeric:tabular-nums}
+.sign-in .local-port:not(:empty){margin-top:16px}
 .eyebrow{font-size:15px;font-weight:550;color:var(--sub);margin-bottom:14px}
 .sign-in h1{font-size:clamp(42px,5vw,62px)}
 .sign-in p{font-size:16px;margin:14px 0 32px}

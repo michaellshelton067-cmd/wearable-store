@@ -43,7 +43,7 @@
 <a href="/admin/history" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 1 6 M3 5v6h6 M12 7v5l4 2"/></svg>Change history</a>
 </div>
 </nav>
-  <div class="site-name">Rogercms.com</div>
+  <div class="site-name">Rogercms.com<small class="local-port"></small></div>
 </aside>
 <main>
 <div id="login">
@@ -55,6 +55,7 @@
   <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Enter your session token">
   <button id="connect" type="button">Connect <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17 M14 6l6 6-6 6"/></svg></button>
   <p id="connection" role="status"></p>
+  <small class="local-port"></small>
  </div>
  <div class="art" aria-hidden="true"></div>
 </div>
@@ -76,7 +77,9 @@
  <label id="staff-field" hidden>Product staff credential<input id="product-staff" type="password" autocomplete="off" placeholder="Enter your product credential"></label>
  <p role="status" id="screen-error"></p>
  <div id="page-slot"></div>
- <div id="panel-bank" hidden>
+</div></main>
+<!-- Inactive screens are inert, outside the workspace, even before JS loads. -->
+<template id="admin-screens">
 <section id="product-editor">
  <div id="product-edit"></div>
 </section>
@@ -213,4 +216,5 @@
 <section id="editor"><a href="/admin/variants">Choose a variant</a><p id="selection">Select a variant from the catalog.</p><form id="edit"><fieldset disabled><div class="fields"><label>Manufacturer GTIN<input name="gtin" inputmode="numeric"></label><label>Stock quantity<input name="stock_quantity" type="number" min="0" step="1"></label><label>Retail price (USD)<input name="retail_price_cents" type="number" min="0.01" step="0.01"></label><label>Supplier cost (USD)<input name="supplier_cost_cents" type="number" min="0" step="0.01"></label><label class="wide">Source / evidence reference<input name="source_note" maxlength="500"></label></div><button>Save draft</button></fieldset></form><p id="editstatus" role="status"></p></section>
 <section id="margin"><p>Enter actual per-order costs in USD; no default values are assumed.</p><form id="calc"><div class="fields" id="calcfields"></div><button>Calculate</button></form><p id="result" role="status"></p></section>
 <section id="audit"><div id="events"></div></section>
-</div></div></main></body></html>
+</template>
+</body></html>
