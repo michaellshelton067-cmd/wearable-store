@@ -22,7 +22,7 @@ const readers: CollectionConfig = {
  fields:[],
 }
 const seoPages: CollectionConfig = {
- slug:'seo-pages', access:{read:canRead,create:isEditor,update:isEditor,delete:isEditor},
+ slug:'seo-pages', labels:{singular:'SEO page',plural:'SEO pages'}, access:{read:canRead,create:isEditor,update:isEditor,delete:isEditor},
  fields:[
   {name:'pageId',type:'select',required:true,unique:true,options:['deep-rose','gold','stealth','brushed-silver','silver','black']},
   {name:'title',type:'text',maxLength:120,required:true},
@@ -46,7 +46,15 @@ const productRecords: CollectionConfig = {
 }
 export default buildConfig({
  secret,
- admin:{user:'editors',importMap:{baseDir:path.dirname(fileURLToPath(import.meta.url))}},
+ admin:{
+   user:'editors', theme:'light', avatar:'default',
+   meta:{titleSuffix:' · rogercms'},
+   components:{
+     graphics:{Icon:'./RogerBrand#Icon',Logo:'./RogerBrand#Logo'},
+     beforeDashboard:['./RogerBrand#Dashboard'],
+     beforeLogin:['./RogerBrand#LoginIntro'],
+   },
+   importMap:{baseDir:path.dirname(fileURLToPath(import.meta.url))}},
  typescript:{outputFile:path.resolve(path.dirname(fileURLToPath(import.meta.url)),'payload-types.ts')},
  db:postgresAdapter({pool:{connectionString:db},push:false,disableCreateDatabase:true}),
  collections:[editors,readers,seoPages,productRecords],
