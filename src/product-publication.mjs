@@ -6,9 +6,9 @@ import {facetPage} from './product-links.mjs';
 import {browseProducts,collectionItem} from './product-browse.mjs';
 import {parseGalleryPath,releasedGallery} from './product-gallery.mjs';
 
-export function privateProductRequest(headers){
-  const token=process.env.PRODUCT_READ_TOKEN;
-  if(!token||! /^(?:[a-f0-9]{64})$/.test(token)||token===process.env.ADMIN_ACCESS_TOKEN)return false;
+export function privateProductRequest(headers,env=process.env){
+  const token=env.PRODUCT_READ_TOKEN;
+  if(!token||! /^(?:[a-f0-9]{64})$/.test(token)||token===env.ADMIN_ACCESS_TOKEN)return false;
   const supplied=Buffer.from(headers.authorization||''),expected=Buffer.from('Bearer '+token);
   return supplied.length===expected.length&&timingSafeEqual(supplied,expected);
 }
@@ -53,6 +53,15 @@ export async function publishedProduct(pool,path){
 async function resolveProduct(pool,path){
   const {rows}=await pool.query(`SELECT r.snapshot,r.activated_at FROM wearable_draft.product_release r
     JOIN wearable_draft.product_proposal p USING(id) WHERE r.state='active' AND p.status<>'archived' ORDER BY r.id`);
+  return resolveReleasePath(rows,path,async base=>{
+    const gone=await pool.query(`SELECT 1 FROM wearable_draft.product_release WHERE state='withdrawn'
+    AND snapshot->'pages' @> $1::jsonb LIMIT 1`,[JSON.stringify([{path:base}])]);
+    return gone.rowCount>0;
+  });
+}
+
+// The independent reader never runs the admin route-failure writer.
+export async function resolveReleasePath(rows,path,wasWithdrawn){
   if(path.startsWith('/cart-offer/'))return cartOffer(rows,path.slice('/cart-offer/'.length));
   const pages=rows.flatMap(({snapshot})=>snapshot.pages.map(p=>p.path));
   if(path==='/browse'||path.startsWith('/browse?'))return browseProducts(rows,path,releasedCommerce);
@@ -102,7 +111,5 @@ async function resolveProduct(pool,path){
       image:files?{alt:image.alt,files}:null,variants:s.discovery.pages.filter(p=>p.variant&&p.locale===page.locale)
         .map(v=>({path:v.path,name:s.pages.find(p=>p.path===v.path)?.variants[0]?.name}))};
   }
-  const gone=await pool.query(`SELECT 1 FROM wearable_draft.product_release WHERE state='withdrawn'
-    AND snapshot->'pages' @> $1::jsonb LIMIT 1`,[JSON.stringify([{path:base}])]);
-  return gone.rowCount?{gone:true}:null;
+  return await wasWithdrawn(base)?{gone:true}:null;
 }

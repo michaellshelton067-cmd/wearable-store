@@ -18,7 +18,7 @@ export function validateEditorial(data){
  return pages;
 }
 export async function getPrivateEditorial({env=process.env,fetchImpl=fetch}={}){
- if(!env.DRAFT_CATALOG_URL)return null;
+ if(env.PRODUCT_CATALOG_URL!==undefined||!env.DRAFT_CATALOG_URL)return null;
  if(env.RAILWAY_PUBLIC_DOMAIN||env.RAILWAY_TCP_PROXY_DOMAIN)throw Error('Private preview only');
  const u=new URL(env.DRAFT_CATALOG_URL);
  if(u.protocol!=='http:'||!/^([a-z0-9-]+\.)+railway\.internal$/.test(u.hostname)||!u.port||u.username||u.password||u.pathname!=='/api/internal/catalog'||u.search||u.hash)throw Error('Invalid private editorial endpoint');

@@ -9,14 +9,20 @@ const denied=()=>reply({error:'Unavailable'},403)
 const digest=(data:Buffer|string)=>createHash('sha256').update(data).digest('hex')
 
 export async function POST(req:Request){
-  const token=process.env.PRODUCT_ASSET_TOKEN
+  const token=process.env.PRODUCT_ASSET_TOKEN,reader=process.env.PRODUCT_DERIVATIVE_TOKEN
   const header=Buffer.from(req.headers.get('authorization')||'')
-  const expected=Buffer.from('Bearer '+token)
-  if(!token||!/^[a-f0-9]{64}$/.test(token)||header.length!==expected.length||
-    !timingSafeEqual(header,expected)||process.env.RAILWAY_PUBLIC_DOMAIN||process.env.RAILWAY_TCP_PROXY_DOMAIN)return denied()
+  const matches=(secret?:string)=>{
+    if(!secret||!/^[a-f0-9]{64}$/.test(secret))return false
+    const expected=Buffer.from('Bearer '+secret)
+    return header.length===expected.length&&timingSafeEqual(header,expected)
+  }
+  const readOnly=matches(reader)
+  if((reader&&reader===token)||(!readOnly&&!matches(token))||
+    process.env.RAILWAY_PUBLIC_DOMAIN||process.env.RAILWAY_TCP_PROXY_DOMAIN)return denied()
   if(!Number(req.headers.get('content-length'))||Number(req.headers.get('content-length'))>3000000)return denied()
   try{
     const {actor,product,action,filename,rights,bytes,x=50,y=50,asset,content,locale,operation}=await req.json()
+    if(readOnly&&(action!=='derivative'||typeof asset!=='string'||!/^[a-f0-9]{64}$/.test(asset)))return denied()
     if(typeof actor!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(actor)||
       typeof product!=='string'||!/^prod_[a-zA-Z0-9]+$/.test(product))return denied()
     const cms=await getPayload({config})

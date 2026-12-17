@@ -1,6 +1,7 @@
 export async function assetRequest(product,actor,input,env=process.env){
   const origin=new URL(env.PAYLOAD_INTERNAL_URL);
-  const token=env.PRODUCT_ASSET_TOKEN;
+  const token=input.action==='derivative'&&env.PRODUCT_DERIVATIVE_TOKEN!==undefined?
+    env.PRODUCT_DERIVATIVE_TOKEN:env.PRODUCT_ASSET_TOKEN;
   if(!token||!/^[a-f0-9]{64}$/.test(token)||token===env.PAYLOAD_READER_KEY||
     origin.protocol!=='http:'||origin.username||origin.password||!origin.port||
     !(/^([a-z0-9-]+\.)+railway\.internal$/.test(origin.hostname)||

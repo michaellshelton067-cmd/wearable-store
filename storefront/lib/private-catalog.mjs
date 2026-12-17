@@ -11,7 +11,7 @@ export function validateProjection(data){
  return result;
 }
 export async function getPrivateCatalog({env=process.env,fetchImpl=fetch}={}){
- if(!env.DRAFT_CATALOG_URL)return null;
+ if(env.PRODUCT_CATALOG_URL!==undefined||!env.DRAFT_CATALOG_URL)return null;
  const url=new URL(env.DRAFT_CATALOG_URL);
  if(url.protocol!=='http:'||!/^([a-z0-9-]+\.)+railway\.internal$/.test(url.hostname)||url.username||url.password||url.pathname!=='/api/internal/catalog'||url.search||url.hash||!url.port)throw Error('Invalid private catalog endpoint');
  const response=await fetchImpl(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3000)});

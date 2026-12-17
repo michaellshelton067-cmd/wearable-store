@@ -6,7 +6,8 @@ export function privateProductAccess(authorization,env=process.env){
    !env.RAILWAY_PUBLIC_DOMAIN&&!env.RAILWAY_TCP_PROXY_DOMAIN&&supplied.length===expected.length&&timingSafeEqual(supplied,expected));
 }
 export async function readProductProjection(path,env=process.env,fetchImpl=fetch){
- const source=new URL(env.PRODUCT_ADMIN_URL),key=env.PRODUCT_READ_TOKEN;
+ const source=new URL(env.PRODUCT_CATALOG_URL??env.PRODUCT_ADMIN_URL),key=env.PRODUCT_READ_TOKEN;
+ if(source.pathname!=='/'||source.search||source.hash)throw Error('Invalid catalog origin');
  if(!key||! /^[a-f0-9]{64}$/.test(key)||env.RAILWAY_PUBLIC_DOMAIN||env.RAILWAY_TCP_PROXY_DOMAIN||
     source.protocol!=='http:'||source.username||source.password||!source.port||
     !(/^([a-z0-9-]+\.)+railway\.internal$/.test(source.hostname)||
