@@ -4,6 +4,7 @@ import {priceContext,nativeContext,releasedVariants} from './product-pricing.mjs
 import {stockProjection} from './product-stock.mjs';
 import {facetPage} from './product-links.mjs';
 import {browseProducts,collectionItem} from './product-browse.mjs';
+import {parseGalleryPath,releasedGallery} from './product-gallery.mjs';
 
 export function privateProductRequest(headers){
   const token=process.env.PRODUCT_READ_TOKEN;
@@ -63,25 +64,31 @@ async function resolveProduct(pool,path){
     }else if(path!=='/collection'&&(!/^\/collection\?page=[1-9]\d?$/.test(path)||page>count))return null;
     return {heading:category||collection||'Products',intro:curated.description,list:list.slice((page-1)*20,page*20),page,count};
   }
+  const parsed=parseGalleryPath(path);
+  if(!parsed)return null;
+  const {base,selection}=parsed;
   for(const {snapshot:s,activated_at} of rows){
-    const redirect=s.routes.find(r=>r.path===path)?.redirect;
-    if(redirect&&pages.includes(redirect))return {redirect};
-    const page=s.pages.find(p=>p.path===path);
+    const redirect=s.routes.find(r=>r.path===base)?.redirect;
+    if(redirect&&pages.includes(redirect))return selection?null:{redirect};
+    const page=s.pages.find(p=>p.path===base);
     if(!page)continue;
-    const policy=s.discovery.pages.find(p=>p.path===path);
+    const policy=s.discovery.pages.find(p=>p.path===base);
     const canonical=new URL(policy.canonical);
-    if(canonical.pathname!==path&&!rows.some(({snapshot:other})=>other.discovery.pages.some(target=>
+    if(canonical.pathname!==base&&!rows.some(({snapshot:other})=>other.discovery.pages.some(target=>
       target.path===canonical.pathname&&target.canonical===policy.canonical&&!target.variant&&target.locale===policy.locale)))
       throw Error('Withdrawn canonical target');
-    const image=s.fields.gallery.find(g=>g.role==='primary');
-    const [{files},values]=await Promise.all([assetRequest(s.id,{id:'private-reader'},{action:'derivative',asset:image.asset}).catch(()=>({files:null})),releasedCommerce(s)]);
+    const media=releasedGallery(s,page,selection);
+    if(!media)return null;
+    const image=media.selected;
+    const [{files},values]=await Promise.all([image?assetRequest(s.id,{id:'private-reader'},{action:'derivative',asset:image.asset}).catch(()=>({files:null})):Promise.resolve({files:null}),releasedCommerce(s)]);
     const original=page.variants;
     const prices=Object.fromEntries(original.map(v=>[v.productID,values[v.productID]]));
     return {page,policy,prices,revision:s.revision,updated:activated_at,links:s.links.filter(l=>pages.includes(l.path)),
+      gallery:media.gallery,primaryMedia:media.primary,selectedMedia:image?.index??null,
       image:files?{alt:image.alt,files}:null,variants:s.discovery.pages.filter(p=>p.variant&&p.locale===page.locale)
         .map(v=>({path:v.path,name:s.pages.find(p=>p.path===v.path)?.variants[0]?.name}))};
   }
   const gone=await pool.query(`SELECT 1 FROM wearable_draft.product_release WHERE state='withdrawn'
-    AND snapshot->'pages' @> $1::jsonb LIMIT 1`,[JSON.stringify([{path}])]);
+    AND snapshot->'pages' @> $1::jsonb LIMIT 1`,[JSON.stringify([{path:base}])]);
   return gone.rowCount?{gone:true}:null;
 }

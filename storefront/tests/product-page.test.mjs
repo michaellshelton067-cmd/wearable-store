@@ -54,3 +54,41 @@ test('home catalog only reads approved catalog after private authentication and 
  assert.deepEqual(await homeCatalog(authorization,{env,fetchImpl:async()=>new Response('',{status:503})}),{state:'unavailable',products:[]});
  assert.deepEqual(await homeCatalog(authorization,{env,fetchImpl:async()=>Response.json({...catalog,list:[{...catalog.list[0],path:'//evil.invalid'}]})}),{state:'unavailable',products:[]});
 });
+
+test('selected variant uses native price, scoped gallery and revision-bound derivative URL',async()=>{
+ const base='/en/products/band',primary={alt:'Primary photo',files:{'400.webp':Buffer.from('front').toString('base64')}};
+ const side={alt:'Large side',files:{'400.webp':Buffer.from('side').toString('base64')}};
+ const data={...detail,page:{...detail.page,variants:[...detail.page.variants,{name:'Large',sku:'BAND-L',productID:'var_2'}]},
+  prices:{...detail.prices,var_2:{amount:2500,available:0}},image:primary,primaryMedia:0,selectedMedia:0,
+  gallery:[{index:0,role:'primary',alt:'Primary photo'},{index:1,role:'detail',alt:'Small side',variant:'var_1'},{index:2,role:'detail',alt:'Large side',variant:'var_2'}]};
+ let calls=[];
+ const fetchImpl=async url=>{
+  const path=url.searchParams.get('path');calls.push(path);
+  if(path===base)return Response.json(data);
+  if(path===base+'?media=2&revision=4')return Response.json({...data,image:side,selectedMedia:2});
+  if(path===base+'?media=1&revision=4')return Response.json({...data,image:{...side,alt:'Small side'},selectedMedia:1});
+  return new Response('',{status:404});
+ };
+ const result=await productPage(req(base+'?variant=var_2'),{env,fetchImpl});
+ assert.equal(result.status,200);
+ const h=await result.text();
+ assert.match(h,/<strong>Large<\/strong><p class="price">USD 25.00<\/p><p>Out of stock/);
+ assert.match(h,/alt="Large side" src="\/en\/products\/band\/image\?media=2&amp;revision=4"/);
+ assert.match(h,/href="\/en\/products\/band\?variant=var_2&amp;media=2" aria-current="true"/);
+ assert.doesNotMatch(h,/Small side/);
+ assert.match(h,/property="og:image" content="https:\/\/preview.invalid\/en\/products\/band\/image"/);
+ assert.match(h,/Checkout disabled/);
+ assert.deepEqual(calls,[base,base+'?media=2&revision=4']);
+ const img=await productPage(req(base+'/image?media=2&revision=4&size=small'),{env,fetchImpl});
+ assert.equal(img.status,200);assert.equal(await img.text(),'side');
+ const defaultView=await productPage(req(base+'?variant=var_2&media=0'),{env,fetchImpl});assert.match(await defaultView.text(),/alt="Primary photo"/);
+ for(const q of ['?variant=nope','?variant=var_2&media=1','?variant=var_2&variant=var_1','?media=20','?media=0&media=1'])
+  assert.equal((await productPage(req(base+q),{env,fetchImpl})).status,404);
+ let invalidCalls=0;
+ for(const q of ['?media=2','?revision=4','?media=20&revision=4','?media=2&revision=4&asset=private'])
+  assert.equal((await productPage(req(base+'/image'+q),{env,fetchImpl:()=>invalidCalls++})).status,404);
+ assert.equal(invalidCalls,0);
+ assert.equal((await productPage(req(base+'/image?media=2&revision=3'),{env,fetchImpl})).status,404);
+ const mismatch=await productPage(req(base+'?variant=var_2'),{env,fetchImpl:async url=>Response.json(url.searchParams.get('path')===base?data:{...data,image:side,selectedMedia:2,revision:5})});
+ assert.equal(mismatch.status,503);
+});
