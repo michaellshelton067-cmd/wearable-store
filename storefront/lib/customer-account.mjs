@@ -105,3 +105,11 @@ export async function ownedOrder(customerId,number){
  if(matches.length!==1)throw Error('Order unavailable');
  return matches[0];
 }
+
+export async function cartSession(){
+ if(process.env.CUSTOMER_AUTH_ENABLED!=='true')throw Error('Authentication required');
+ const {pool,sessions}=accountServices();
+ const token=await cookieToken();
+ const record=await readCustomerSession({token},sessions);
+ return {pool,session:{customerId:record.customerId,accessToken:decryptProviderToken(token,record)}};
+}

@@ -4,7 +4,7 @@ import {nativeSandboxCart} from '../src/native-sandbox-cart.mjs';
 const env={NATIVE_CART_SANDBOX_ENABLED:'true',STACK_CI_TEST:'true',CI:'true',MEDUSA_CART_URL:'http://127.0.0.1:9000',
  MEDUSA_CART_PUBLISHABLE_KEY:'test-key',MEDUSA_CART_REGION_ID:'reg_test',MEDUSA_CART_CHANNEL_ID:'sc_test',MEDUSA_CART_VARIANT_IDS:'variant_small'};
 const session={customerId:'cus_test',accessToken:'test-token'};
-const empty={id:'cart_test',customer_id:'cus_test',region_id:'reg_test',sales_channel_id:'sc_test',currency_code:'usd',completed_at:null,items:[]};
+const empty={id:'cart_test',customer:{id:'cus_test'},region_id:'reg_test',sales_channel_id:'sc_test',currency_code:'usd',completed_at:null,items:[]};
 const defaultOffer=()=>({variantId:'variant_small',productId:'prod_test',amount:1234,available:3});
 function harness({cart=empty,offer=defaultOffer,visible=true,unitPrice=12.34}={}){
  let state=structuredClone(cart);const calls=[];
@@ -13,7 +13,10 @@ function harness({cart=empty,offer=defaultOffer,visible=true,unitPrice=12.34}={}
   assert.equal(options.headers.Authorization,'Bearer '+session.accessToken);assert.equal(options.headers['x-publishable-api-key'],'test-key');
   const body=options.body?JSON.parse(options.body):null,method=options.method;
   calls.push({path:url.pathname,method,body});
-  if(url.pathname==='/store/products/prod_test')return visible?Response.json({product:{id:'prod_test',variants:[{id:'variant_small'}]}}):new Response('',{status:404});
+  if(url.pathname==='/store/products/prod_test'){
+   assert.equal(url.searchParams.get('sales_channel_id'),'sc_test');
+   return visible?Response.json({product:{id:'prod_test',status:'published',variants:[{id:'variant_small',manage_inventory:true,allow_backorder:false,inventory_quantity:3,calculated_price:{currency_code:'usd',calculated_amount:12.34}}]}}):new Response('',{status:404});
+  }
   if(url.pathname==='/store/carts'&&method==='POST')return Response.json({cart:state});
   if(method==='GET')return Response.json({cart:state});
   if(method==='DELETE'){state.items=[];return Response.json({parent:state});}
@@ -45,7 +48,7 @@ test('server-owned native cart adapter uses absolute quantities, provider price 
  assert.ok(calls.every(c=>!c.path.includes('complete')&&!c.path.includes('payment')));
 });
 test('foreign, completed, non-USD and wrong-channel carts are rejected before a write',async()=>{
- for(const patch of [{customer_id:'cus_other'},{completed_at:'2026-12-17'},{currency_code:'eur'},{sales_channel_id:'sc_other'},{region_id:'reg_other'},{id:'cart_other'}]){
+ for(const patch of [{customer:{id:'cus_other'}},{completed_at:'2026-12-17'},{currency_code:'eur'},{sales_channel_id:'sc_other'},{region_id:'reg_other'},{id:'cart_other'}]){
   const {service,calls}=harness({cart:{...empty,...patch}});
   await assert.rejects(service.setQuantity(session,'cart_test','variant_small',1),/scope mismatch/);
   assert.equal(calls.length,1);assert.equal(calls[0].method,'GET');
@@ -67,4 +70,31 @@ test('unverified price or provider identity cannot be represented as a successfu
  const {service,calls}=harness();
  await assert.rejects(service.read({customerId:'cus_test'},'cart_test'),/session required/);
  assert.equal(calls.length,0);
+});
+
+test('only a single released, non-retired variant can supply an approved offer',async()=>{
+ const {cartOffer}=await import('../src/product-publication.mjs');
+ const id='variant_small';
+ const row={snapshot:{id:'prod_test',fields:{variants:[{id}],privateNote:'hidden'},
+    pages:[{locale:'en',path:'/en/products/band',variants:[{productID:id,name:'Small'}]}]}};
+ const commerce=async()=>({[id]:{available:3,amount:1234}});
+ assert.deepEqual(await cartOffer([row],id,commerce),{variantId:id,productId:'prod_test',name:'Small',path:'/en/products/band',available:3,amount:1234});
+ for(const rows of [[],[row,row]])assert.equal(await cartOffer(rows,id,commerce),null);
+ assert.equal(await cartOffer([row],id,async()=>({[id]:{amount:-1,available:4}})),null);
+ row.snapshot.fields.variants[0].retired=true;
+ assert.equal(await cartOffer([row],id,commerce),null);
+});
+test('rejects drafts, restricted inventory, unverified native prices and missing coverage before write',async()=>{
+ for(const change of [{status:'draft'},{manage_inventory:false},{allow_backorder:true},{inventory_quantity:0},
+    {calculated_price:{calculated_amount:12.35,currency_code:'usd'}},{calculated_price:{calculated_amount:12.34,currency_code:'eur'}}]){
+   let writes=0;
+   const service=nativeSandboxCart({env,resolveOffer:defaultOffer,fetchImpl:async(url,opts)=>{
+    if(opts.method!=='GET')writes++;
+    if(url.pathname.startsWith('/store/carts'))return Response.json({cart:empty});
+    return Response.json({product:{id:'prod_test',status:change.status??'published',variants:[
+      {id:'variant_small',inventory_quantity:2,manage_inventory:true,allow_backorder:false,calculated_price:{currency_code:'usd',calculated_amount:12.34},...change}
+    ]}});
+   }});
+   await assert.rejects(service.setQuantity(session,'cart_test','variant_small',1));assert.equal(writes,0);
+ }
 });

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import {localCartEnabled} from '../../lib/cart-config.mjs';
 import LoginForm from './login-form.jsx';
 import {accountState} from '../../lib/customer-account.mjs';
 export const dynamic='force-dynamic';
@@ -10,6 +11,9 @@ export default async function Account(){
    state==='unavailable'?<p role="alert">Account service unavailable. Try again later.</p>:
    <LoginForm signedIn={state==='signed-in'}/>}
   <p><Link prefetch={false} href="/orders">Order history</Link></p>
-  <Link href="/checkout">Return to checkout</Link>
+  {localCartEnabled()?<>
+   <p><a href="/cart">View test cart</a></p>
+   <a href="/collection">Continue shopping</a>
+  </>:<Link href="/checkout">Return to checkout</Link>}
  </section>;
 }

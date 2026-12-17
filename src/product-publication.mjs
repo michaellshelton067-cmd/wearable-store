@@ -26,6 +26,19 @@ export async function releasedCommerce(snapshot){
   }
   return values;
 }
+// The scoped read token can resolve one active SKU. Never return drafts, supplier data or media.
+export async function cartOffer(rows,variantId,commerce=releasedCommerce){
+  if(!/^variant_[A-Za-z0-9_-]{1,120}$/.test(variantId))return null;
+  const matches=rows.map(r=>r.snapshot).filter(s=>s.fields.variants.some(v=>v.id===variantId&&!v.retired));
+  if(matches.length!==1)return null;
+  const snapshot=matches[0];
+  const page=snapshot.pages.find(p=>p.locale==='en'&&!p.path.includes('/variant/'));
+  const variant=page?.variants.find(v=>v.productID===variantId);
+  if(!variant||!variant.name)return null;
+  const price=(await commerce(snapshot))[variantId];
+  if(!Number.isSafeInteger(price?.amount)||price.amount<0||!Number.isSafeInteger(price.available)||price.available<0)return null;
+  return {variantId,productId:snapshot.id,name:variant.name,path:page.path,amount:price.amount,available:price.available};
+}
 export async function publishedProduct(pool,path){
   const result=await resolveProduct(pool,path);
   if(!result||result.gone){
@@ -40,6 +53,7 @@ export async function publishedProduct(pool,path){
 async function resolveProduct(pool,path){
   const {rows}=await pool.query(`SELECT r.snapshot,r.activated_at FROM wearable_draft.product_release r
     JOIN wearable_draft.product_proposal p USING(id) WHERE r.state='active' AND p.status<>'archived' ORDER BY r.id`);
+  if(path.startsWith('/cart-offer/'))return cartOffer(rows,path.slice('/cart-offer/'.length));
   const pages=rows.flatMap(({snapshot})=>snapshot.pages.map(p=>p.path));
   if(path==='/browse'||path.startsWith('/browse?'))return browseProducts(rows,path,releasedCommerce);
   if(path==='/collection'||path.startsWith('/collection?')){

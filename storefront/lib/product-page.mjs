@@ -1,20 +1,22 @@
+import {localCartEnabled} from './cart-config.mjs';
 import {privateProductAccess,readProductProjection} from './private-product-client.mjs';
 import {readBrand} from './brand.mjs';
 import {shopTheme} from './private-shop-theme.mjs';
 import {mediaIndex} from '../../src/product-gallery.mjs';
-const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+export const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const internalPath=path=>typeof path==='string'&&path.startsWith('/')&&!path.startsWith('//')&&!/[\\\u0000-\u001f]/.test(path)?path:null;
 const link=({path,name})=>internalPath(path)?'<a href="'+esc(path)+'">'+esc(name)+'</a>':'';
-const headers={'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow, noarchive',
+export const headers={'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow, noarchive',
   'Content-Security-Policy':"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
-const html=(lang,title,metadata,body,brand,collection=false)=>new Response('<!doctype html><html lang="'+esc(lang)+'"><head>'+
+export const html=(lang,title,metadata,body,brand,collection=false,cart=false,status=200)=>new Response('<!doctype html><html lang="'+esc(lang)+'"><head>'+
   '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+  (cart?'<meta name="referrer" content="same-origin">':'')+
   '<meta name="robots" content="noindex,nofollow,noarchive"><title>'+esc(title)+'</title>'+metadata+
   '<style>'+shopTheme+'</style></head><body><header class="shop-header"><span class="shop-brand">'+esc(brand.name)+'</span><nav aria-label="Main">'+
-  '<a href="/collection"'+(collection?' aria-current="page"':'')+'>Collection</a><a href="/browse">Search</a><a href="/">Home</a><a href="/account">Account</a></nav><span class="preview">Private preview</span></header>'+body+
+  '<a href="/collection"'+(collection?' aria-current="page"':'')+'>Collection</a><a href="/browse">Search</a><a href="/">Home</a><a href="/account">Account</a>'+(cart?'<a href="/cart">Cart</a>':'')+'</nav><span class="preview">Private preview</span></header>'+body+
   '<footer class="shop-footer"><strong>'+esc(brand.name)+'</strong><p>Private product review. Purchases are disabled.</p></footer></body></html>',
-  {headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
-const usd=n=>'USD '+(n/100).toFixed(2);
+  {status,headers:{...headers,...(cart?{'Referrer-Policy':'same-origin'}:{}),'Content-Type':'text/html; charset=utf-8'}});
+export const usd=n=>'USD '+(n/100).toFixed(2);
 const derivatives=(image,format='webp')=>Object.keys(image?.files||{}).filter(k=>new RegExp('^\\d+\\.'+format+'$').test(k)&&typeof image.files[k]==='string'&&image.files[k]).sort((a,b)=>parseInt(a)-parseInt(b));
 const option=(value,name,selected)=>'<option value="'+esc(value)+'"'+(value===selected?' selected':'')+'>'+esc(name)+'</option>';
 function searchForm(data){
@@ -33,7 +35,8 @@ function card(p){
     (p.image?'<img loading="lazy" width="480" height="480" src="'+esc(p.path)+'/image?size=small" alt="">':'<span>Product image unavailable</span>')+
     '</div><div class="card-info">'+(p.category?'<span class="category">'+esc(p.category)+'</span>':'')+'<h2>'+esc(p.name)+'</h2><p class="price">'+esc(price)+'</p><p class="'+(p.available>0?'stock':'soldout')+'">'+(p.available>0?'In stock':'Out of stock')+'</p><p>'+esc(p.description)+'</p></div></a></article>';
 }
-function render(data,url,brand,selection=null){
+function render(data,url,brand,selection,env){
+  const cart=localCartEnabled(env);
   if(data.list){
     const pageLink=(n,name)=>{const p=new URLSearchParams(url.searchParams);p.set('page',n);return link({path:url.pathname+'?'+p.toString(),name});};
     const form=data.filters?searchForm(data):'<p><a class="button" href="/browse">Search & filter</a></p>';
@@ -41,7 +44,7 @@ function render(data,url,brand,selection=null){
       '<main class="shop-main"><div class="intro"><div><h1>'+esc(data.heading)+'</h1>'+(data.intro?'<p>'+esc(data.intro)+'</p>':'<p>Browse approved product previews and current recorded prices.</p>')+'</div></div>'+form+
       (data.filters?'<div class="filter-summary"><span>'+esc(data.total)+' products</span><a href="/browse">Clear filters</a></div>':'')+
       (data.list.length?'<div class="catalog-grid">'+data.list.map(card).join('')+'</div>':'<div class="empty"><h2>No products found</h2><p>Try another search or return to the full collection.</p><a href="/collection">View collection</a></div>')+
-      '<nav class="pagination" aria-label="Pagination">'+(data.page>1?pageLink(data.page-1,'Previous'):'')+'<span>Page '+esc(data.page)+' of '+esc(data.count)+'</span>'+(data.page<data.count?pageLink(data.page+1,'Next'):'')+'</nav></main>',brand,true);
+      '<nav class="pagination" aria-label="Pagination">'+(data.page>1?pageLink(data.page-1,'Previous'):'')+'<span>Page '+esc(data.page)+' of '+esc(data.count)+'</span>'+(data.page<data.count?pageLink(data.page+1,'Next'):'')+'</nav></main>',brand,true,cart);
   }
   const {page,policy,prices,image,links,variants}=data;
   const {metadata,locale}=page;
@@ -66,6 +69,9 @@ function render(data,url,brand,selection=null){
     '<img width="'+selectedSide+'" height="'+selectedSide+'" alt="'+esc(selectedImage.alt)+'" src="'+esc(page.path)+'/image'+(mediaQuery?'?'+mediaQuery.slice(5):'')+'" srcset="'+srcset(selectedWebp,'webp')+'" sizes="(max-width:650px) 100vw, 55vw"></picture>';
   const variant=selection?.variant??page.variants[0];
   const selectedPrice=prices[variant.productID];
+  const canAdd=cart&&env.MEDUSA_CART_VARIANT_IDS.split(',').includes(variant.productID)&&selectedPrice.available>0;
+  const add=canAdd?'<form method="post" action="/cart"><input type="hidden" name="variant" value="'+esc(variant.productID)+'">'+
+    '<button class="button" name="action" value="add" type="submit">Add to test cart</button></form>':'';
   const variantHref=(id,media)=>{const q=new URLSearchParams({variant:id});if(media!=null)q.set('media',media);return esc(page.path+'?'+q);};
   const gallery=selection?.gallery??[];
   const controls=gallery.length>1?'<nav class="gallery-choices" aria-label="Product images">'+gallery.map((g,i)=>
@@ -77,11 +83,11 @@ function render(data,url,brand,selection=null){
       return '<li><a href="'+variantHref(v.productID)+'"'+(v.productID===variant.productID?' aria-current="true"':'')+'>'+esc(v.name)+'<small>'+esc(v.sku)+'</small></a><span class="price">'+usd(price.amount)+'<small>'+
         (price.available?esc(price.available)+' available':'Out of stock')+'</small></span></li>';
     }).join('')+'</ul>'+(variants.length?'<nav class="links" aria-label="Variants">'+variants.map(link).join('')+'</nav>':'')+
-    '<p class="notice">Private preview. Checkout disabled.</p>'+
+    add+'<p class="notice">Private preview. Checkout disabled.</p>'+
     (page.sections||[]).map(({label,text})=>'<section><h2>'+esc(label)+'</h2>'+
       text.split(/\r?\n/).filter(Boolean).map(line=>line.startsWith('## ')?'<h3>'+esc(line.slice(3))+'</h3>':'<p>'+esc(line)+'</p>').join('')+
       '</section>').join('')+
-    (links.length?'<section class="related"><h2>Related products</h2><nav class="links" aria-label="Related products">'+links.map(link).join('')+'</nav></section>':'')+'</section></div></main>',brand);
+    (links.length?'<section class="related"><h2>Related products</h2><nav class="links" aria-label="Related products">'+links.map(link).join('')+'</nav></section>':'')+'</section></div></main>',brand,false,cart);
 }
 function detailSelection(data,params){
   if(!Array.isArray(data.page?.variants)||!data.page.variants.length||!Number.isSafeInteger(data.revision)||data.revision<1)throw Error('Variant data unavailable');
@@ -143,6 +149,6 @@ export async function productPage(request,{env=process.env,fetchImpl=fetch}={}){
       }
     }
     const brand=await readBrand({...env,STOREFRONT_BRAND_PROFILE:'default'},fetchImpl);
-    return render(data,url,brand,selection);
+    return render(data,url,brand,selection,env);
   }catch{return new Response('Preview unavailable',{status:503,headers});}
 }
