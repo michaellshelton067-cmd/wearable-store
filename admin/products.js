@@ -1,13 +1,14 @@
 import {presetPanel} from '/product-presets.js';
 import {seoDashboard} from '/seo-dashboard.js';
 import {productEditor} from '/product-editor.js';
-export function setupProducts({api,$,node}) {
+export function setupProducts({api,$,node,go,readOnly}) {
   const panel=$('products'),form=$('product-query'),body=$('product-rows');
   const previous=$('product-previous'),next=$('product-next'),summary=$('product-summary');
   let generation=0;
   const selected=new Map();
   const batch=node('details'),csv=node('textarea'),mapping=node('input'),field=node('select'),value=node('input');
   const reason=node('input'),file=node('input'),report=node('pre'),apply=node('button','Apply preview');
+  batch.hidden=readOnly;
   batch.append(node('summary','Bulk edit, CSV import and export'));
   panel.querySelector('#product-query').after(batch);
   file.type='file';file.accept='.csv';
@@ -43,9 +44,40 @@ export function setupProducts({api,$,node}) {
     control.onclick=()=>run(action);batch.append(control);
   }
   apply.onclick=()=>run('apply');reset();batch.append(apply,report);
-  const edit=productEditor({api,node,$,refresh:show});
+  const editor=productEditor({api,node,$,refresh:()=>go(history.state?.returnTo||'/admin/products')});
+  const edit=(row,duplicate=false)=>go('/admin/products/'+row.id+(duplicate?'/duplicate':'/edit'));
   const dashboard=seoDashboard({api,node,$,edit,selection:selected});
-  $('discover-link').onclick=e=>{e.preventDefault();history.pushState({},'','/admin/seo');show();};
+  async function showEditor(){
+    const request=++generation;
+    const host=$('product-edit'),staff=$('product-staff');
+    if(location.pathname==='/admin/products/new'){
+      editor.render();
+      return true;
+    }
+    const id=location.pathname.split('/')[3];
+    const retry=node('button','Load product');
+    retry.onclick=showEditor;
+    const status=node('p','Enter your product staff credential to load this product.');
+    status.setAttribute('role','status');
+    host.replaceChildren(status,retry);
+    if(!staff.value)return false;
+    retry.disabled=true;staff.readOnly=true;
+    status.textContent='Loading product…';
+    try{
+      const detail=await api('products/'+id);
+      if(request!==generation)return false;
+      editor.render(detail,location.pathname.endsWith('/duplicate'));
+      if(readOnly)for(const field of host.querySelectorAll('input,select,textarea,button:not(nav button)')){
+        if(field.textContent!=='Close')field.disabled=true;
+      }
+      return true;
+    }catch(error){
+      if(request!==generation)return false;
+      status.textContent=error.message;
+      retry.disabled=staff.readOnly=false;
+      return false;
+    }
+  }
   const columns=Array.from(panel.querySelectorAll('thead th')).slice(1).map((header,i)=>{
     const toggle=node('input');toggle.type='checkbox';toggle.checked=true;
     toggle.onchange=applyColumns;
@@ -58,10 +90,11 @@ export function setupProducts({api,$,node}) {
   const view=presetPanel({api,node,kind:'view',read:()=>({query:new URLSearchParams(new FormData(form)).toString(),
     hidden:columns.filter(c=>!c.toggle.checked).map(c=>c.index)}),apply:settings=>{
     for(const c of columns)c.toggle.checked=!settings.hidden.includes(c.index);
-    history.pushState({},'','/admin/products?'+settings.query);show();
+    go('/admin/products?'+settings.query);
   }});
   view.append(...columns.map(c=>c.label));form.before(view);
-  $('product-new').onclick=()=>edit();
+  $('product-new').hidden=readOnly;
+  $('product-new').onclick=()=>go('/admin/products/new');
   const money=n=>n===null?'Unknown':'$'+(n/100).toFixed(2);
   const covers=new IntersectionObserver(entries=>{
     for(const {target,isIntersecting} of entries){
@@ -79,16 +112,11 @@ export function setupProducts({api,$,node}) {
   async function show() {
     covers.disconnect();
     const request=++generation;
-    const seo=location.pathname==='/admin/seo';
-    panel.hidden=!seo&&location.pathname!=='/admin/products';
-    $('discoverability').hidden=!seo;
-    if(seo&&$('product-staff').value)dashboard();
-    if(panel.hidden)return;
     const params=new URLSearchParams(location.search);
     for(const field of form.elements)if(field.name)field.value=params.get(field.name)||'';
     body.replaceChildren();
     previous.disabled=next.disabled=true;
-    panel.querySelector('h2').focus();
+    if([...$('product-filters').querySelectorAll('[name]')].some(field=>field.value))$('product-filters').open=true;
     if(!$('product-staff').value){
       summary.textContent='Enter your product staff credential above and select Search products.';
       return;
@@ -116,14 +144,9 @@ export function setupProducts({api,$,node}) {
         mark.onchange=()=>{reset();if(mark.checked)selected.set(row.id,row.revision);else selected.delete(row.id);};
         title.append(mark);
         title.append(node('strong',row.name),node('br'),node('small',row.id));
-        for(const action of ['Edit','Duplicate']){
+        for(const action of readOnly?['View']:['Edit','Duplicate']){
           const control=node('button',action);
-          control.onclick=async()=>{
-            try{
-              const detail=await api('products/'+row.id);
-              if(request===generation)edit(detail,action==='Duplicate');
-            }catch(error){summary.textContent=error.message;}
-          };
+          control.onclick=()=>edit(row,action==='Duplicate');
           title.append(control);
         }
         tr.append(title,node('td',row.status+' · r'+row.revision),node('td',row.variants),
@@ -142,12 +165,20 @@ export function setupProducts({api,$,node}) {
   function navigate(page) {
     const params=new URLSearchParams(new FormData(form));
     params.set('page',page);
-    history.pushState({},'', '/admin/products?'+params);
-    show();
+    for(const [name,value] of [...params])if(!value)params.delete(name);
+    go('/admin/products?'+params);
   }
   form.onsubmit=e=>{e.preventDefault();navigate(1);};
-  $('products-link').onclick=e=>{e.preventDefault();history.pushState({},'','/admin/products');show();};
   $('product-staff').addEventListener('input',()=>{generation++;covers.disconnect();reset();selected.clear();csv.value='';body.replaceChildren();summary.textContent='';});
-  addEventListener('popstate',show);
-  show();
+  return {
+    show,showEditor,
+    showSeo:()=>{if($('product-staff').value)return dashboard();},
+    leave(){
+      if(!editor.close())return false;
+      $('product-staff').readOnly=false;
+      generation++;
+      covers.disconnect();
+      return true;
+    }
+  };
 }

@@ -12,6 +12,24 @@ test('local administration enforces authentication, origin, revision and draft-o
  try{
   const {base,token}=await new Promise((resolve,reject)=>{let output='';child.once('error',reject);child.once('exit',code=>reject(Error('Admin exited before ready: '+code)));child.stdout.on('data',data=>{output+=data;const m=output.match(/Private admin: (http:\/\/127\.0\.0\.1:\d+)\nSession token: ([a-f0-9]{64})/);if(m)resolve({base:m[1],token:m[2]});});});
   const get=(path,opts={})=>fetch(base+path,{...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...opts.headers}});
+  const adminPages=['/admin','/admin/products','/admin/products/new','/admin/products/prod_1/edit',
+   '/admin/products/prod_1/duplicate','/admin/seo','/admin/seo/readiness','/admin/media','/admin/editorial',
+   '/admin/variants','/admin/variants/edit?sku=OR5-GOLD-6','/admin/orders','/admin/inventory','/admin/margins',
+   '/admin/history','/admin/payments','/admin/payments/transactions','/admin/payments/ledger',
+   '/admin/settings/payments/stripe','/admin/settings/payments/paypal','/admin/customers'];
+  for(const path of adminPages){
+   const res=await fetch(base+path);
+   assert.equal(res.status,200,path);
+   assert.match(res.headers.get('content-type'),/text\/html/);
+   assert.match(res.headers.get('cache-control'),/no-store/);
+   assert.match(res.headers.get('x-robots-tag'),/noindex/);
+   assert.ok(!(await res.text()).includes(token));
+  }
+  for(const path of ['/admin/extra','/admin/products/invalid!/edit','/admin/orders/unknown','/admin/settings/payments/live']){
+   assert.equal((await fetch(base+path)).status,401,path);
+   assert.equal((await get(path)).status,404,path);
+  }
+  assert.match((await fetch(base+'/routes.mjs')).headers.get('content-type'),/javascript/);
   assert.equal((await fetch(base+'/api/admin/customers')).status,401);
   assert.equal((await get('/api/admin/customers',{headers:{Authorization:'Bearer '+reader}})).status,403);
   assert.equal((await get('/api/admin/customers')).status,503);

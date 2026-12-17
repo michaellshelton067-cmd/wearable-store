@@ -31,10 +31,10 @@ try{
   const body=await result.text();
   for(const value of [token,staff,reader,step])assert.ok(!body.includes(value));
  }
- browser=await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome',headless:true});
+ browser=await chromium.launch({...(process.env.ADMIN_TEST_BROWSER?{executablePath:process.env.ADMIN_TEST_BROWSER}:{channel:process.platform==='win32'?'msedge':'chrome'}),headless:true});
  const page=await browser.newPage();
  page.setDefaultTimeout(12000);
- await page.goto(base+'/admin');
+ await page.goto(base+'/admin/payments');
  await page.fill('#token',token);await page.click('#connect');
  await page.click('#payment-operations summary');
  await page.fill('#payment-staff',staff);

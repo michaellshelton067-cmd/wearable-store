@@ -1,7 +1,10 @@
+import {adminRoute} from '/routes.mjs';
 import {setupProducts} from '/products.js';
 import {setupOperations} from '/payment-operations.js';
 import {setupCustomers} from '/customers.js';
-const $=id=>document.getElementById(id);let readOnly=true,token='',rows=[],selected=null;const edit=$('edit'),fmt=v=>v===null?'—':(v/100).toFixed(2);const moneyFields=['price_cents','cost_cents','shipping_cents','fees_cents','ads_cents','returns_reserve_cents'];
+const controls=new Map(Array.from(document.querySelectorAll('#panel-bank [id]'),el=>[el.id,el]));
+const $=id=>document.getElementById(id)||controls.get(id);
+let readOnly=true,token='',rows=[],selected=null;const edit=$('edit'),fmt=v=>v===null?'—':(v/100).toFixed(2);const moneyFields=['price_cents','cost_cents','shipping_cents','fees_cents','ads_cents','returns_reserve_cents'];
 function paymentProof(){
  const staff=$('payment-staff'),proof=$('payment-proof');
  if(!staff?.value)return {};
@@ -11,13 +14,41 @@ function paymentProof(){
 }
 const api=async(path,opts={})=>{const r=await fetch('/api/admin/'+path,{...opts,headers:{...(/^(products|variants|media|editorial|catalog)([?\/]|$)/.test(path)&&$('product-staff').value?{'X-Product-Staff':$('product-staff').value.trim()}:{}),...(opts.method==='POST'&&path.startsWith('payments')&&!path.endsWith('/search')?paymentProof():{}),Authorization:'Bearer '+token,'Content-Type':'application/json'}});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
-function render(){const q=$('search').value.toLowerCase(),f=$('finish').value;$('rows').replaceChildren();for(const v of rows.filter(v=>(!f||v.finish===f)&&`${v.sku} ${v.finish} ${v.size}`.toLowerCase().includes(q))){const tr=node('tr');for(const value of [v.sku,v.finish,v.size,v.stock_quantity??'—',fmt(v.retail_price_cents),v.gtin??'—'])tr.append(node('td',value));const cell=node('td'),btn=node('button',readOnly?'View':'Edit');btn.type='button';btn.onclick=()=>{select(v);$('editor').scrollIntoView();};cell.append(btn);tr.append(cell);$('rows').append(tr);}}
-function select(v){selected=v;$('selection').textContent=v.sku+' · Revision '+v.revision;edit.querySelector('fieldset').disabled=readOnly;for(const k of ['gtin','stock_quantity','retail_price_cents','supplier_cost_cents','source_note'])edit.elements[k].value=v[k]===null?'':k.endsWith('_cents')?fmt(v[k]):v[k];$('editstatus').textContent='';}
-async function load(){await loadWorkspace();await loadOrders();const d=await api('catalog');rows=d.rows;const current=$('finish').value;$('finish').replaceChildren(new Option('All finishes',''),...Array.from(new Set(rows.map(v=>v.finish))).map(v=>new Option(v,v)));$('finish').value=current;$('stats').replaceChildren();for(const [label,val] of [['Draft variants',d.count],['GTIN entered',d.gtin_entered],['Stock entered',d.stock_entered],['Price entered',d.price_entered],['Cost entered',d.cost_entered]]){const card=node('div',undefined,'stat');card.append(node('span',label),node('b',val));
- const marker=node('div',undefined,'metric-icon');
- const icon=['#products-link','a[href="#catalog"]','a[href="#inventory"]','a[href="#payments"]','a[href="#margin"]'][$('stats').childElementCount];
- marker.append(document.querySelector('aside '+icon+' svg').cloneNode(true));
- card.append(marker);$('stats').append(card);}render();await loadAudit();}
+function render(){const q=$('search').value.toLowerCase(),f=$('finish').value;$('rows').replaceChildren();for(const v of rows.filter(v=>(!f||v.finish===f)&&`${v.sku} ${v.finish} ${v.size}`.toLowerCase().includes(q))){const tr=node('tr');for(const value of [v.sku,v.finish,v.size,v.stock_quantity??'—',fmt(v.retail_price_cents),v.gtin??'—'])tr.append(node('td',value));const cell=node('td'),btn=node('button',readOnly?'View':'Edit');btn.type='button';btn.onclick=()=>go('/admin/variants/edit?sku='+encodeURIComponent(v.sku));cell.append(btn);tr.append(cell);$('rows').append(tr);}}
+const variantFields=['gtin','stock_quantity','retail_price_cents','supplier_cost_cents','source_note'];
+function select(v){
+ selected=v;
+ $('selection').textContent=v.sku+' · Revision '+v.revision;
+ edit.querySelector('fieldset').disabled=readOnly;
+ for(const k of variantFields){
+  const input=edit.elements[k];
+  input.disabled=!Object.hasOwn(v,k);
+  input.value=v[k]==null?'':k.endsWith('_cents')?fmt(v[k]):v[k];
+ }
+ $('editstatus').textContent='';
+}
+let catalogRequest=0;
+async function loadCatalog(){
+ const request=++catalogRequest;
+ const d=await api('catalog');
+ if(request!==catalogRequest)return;
+ rows=d.rows;
+ const currentFinish=$('finish').value;
+ $('finish').replaceChildren(new Option('All finishes',''),...Array.from(new Set(rows.map(v=>v.finish))).map(v=>new Option(v,v)));
+ $('finish').value=currentFinish;
+ $('stats').replaceChildren();
+ for(const [label,val,route] of [
+  ['Draft variants',d.count,'products'],['GTIN entered',d.gtin_entered,'variants'],
+  ['Stock entered',d.stock_entered,'inventory'],['Price entered',d.price_entered,'payments'],
+  ['Cost entered',d.cost_entered,'margins']
+ ]){
+  const card=node('div',undefined,'stat'),marker=node('div',undefined,'metric-icon');
+  marker.append(document.querySelector('aside a[href="/admin/'+route+'"] svg').cloneNode(true));
+  card.append(node('span',label),node('b',val??'—'),marker);
+  $('stats').append(card);
+ }
+ render();
+}
 async function loadAudit(){const events=await api('audit');$('events').replaceChildren(...(events.length?events.map(e=>node('div',`${e.created_at} · ${e.kind} ${e.sku??e.page_id} · rev ${e.new_revision} · ${JSON.parse(e.changed_fields).join(', ')||'no field changes'}`,'event')):[node('p','No edits recorded.')]));}
 $('connect').onclick=async()=>{
  $('connect').disabled=true;
@@ -29,20 +60,16 @@ $('connect').onclick=async()=>{
   for(const field of document.querySelectorAll('#seo-form input,#seo-form textarea,#seo-form button,#media-view,#media-alt,#media-caption,#media-form button')){
    field.disabled=readOnly;
   }
-  await load();await Promise.all([loadPayments(),loadLedger(),loadTransactions()]);
+  const features=readOnly?{}:await api('features').catch(()=>({}));
+  products=setupProducts({api,$,node,go,readOnly});
+  if(!readOnly)setupOperations({node,$,token});
+  if(features.customers)customers=setupCustomers({api,node,$,go});
   $('login').hidden=true;
   $('workspace').hidden=false;
   $('sidebar').hidden=false;
   $('menu').hidden=false;
   $('token').value='';
-  setupProducts({api,$,node});
-  if(!readOnly)setupOperations({node,$,token});
-  if(location.pathname.startsWith(txRoot)){$('transaction-heading').scrollIntoView();showTransaction();}
-  if(location.pathname.startsWith('/admin/settings/payments'))$('payments').scrollIntoView();
-  if(!readOnly&&(await api('features').catch(()=>({}))).customers)setupCustomers({api,node,$});
-  else if(location.pathname.startsWith('/admin/customers'))$('session-role').textContent+=' Customer access unavailable.';
-  syncNavigation();
-  if(location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  initializeScreens();
  }catch(e){
   token='';$('token').value='';
   if(!$('workspace').hidden){location.replace('/admin');return;}
@@ -51,18 +78,44 @@ $('connect').onclick=async()=>{
  }
  finally{$('connect').disabled=false;}
 };
-$('search').oninput=render;$('finish').onchange=render;$('reload').onclick=()=>load().catch(e=>$('editstatus').textContent=e.message);
-edit.onsubmit=async e=>{e.preventDefault();if(!selected)return;const patch={revision:selected.revision};for(const k of ['gtin','stock_quantity','retail_price_cents','supplier_cost_cents','source_note']){const x=edit.elements[k].value.trim();patch[k]=x===''?null:k.endsWith('_cents')?Math.round(Number(x)*100):k==='stock_quantity'?Number(x):x;}try{const v=await api('variants/'+selected.sku,{method:'PATCH',body:JSON.stringify(patch)});await load();select(v);$('editstatus').textContent='Draft saved.';}catch(e){$('editstatus').textContent=e.message;}};
+$('search').oninput=render;$('finish').onchange=render;$('reload').onclick=()=>loadCatalog().catch(e=>$('screen-error').textContent=e.message);
+edit.onsubmit=async e=>{
+ e.preventDefault();
+ if(!selected||readOnly)return;
+ const patch={revision:selected.revision};
+ for(const k of variantFields){
+  if(edit.elements[k].disabled)continue;
+  const x=edit.elements[k].value.trim();
+  patch[k]=x===''?null:k.endsWith('_cents')?Math.round(Number(x)*100):k==='stock_quantity'?Number(x):x;
+ }
+ const request=screenRequest;
+ try{
+  const v=await api('variants/'+selected.sku,{method:'PATCH',body:JSON.stringify(patch)});
+  if(request!==screenRequest)return;
+  select(v);
+  unsaved=false;
+  $('editstatus').textContent='Draft saved.';
+  await loadCatalog();
+ }catch(e){if(request===screenRequest)$('editstatus').textContent=e.message;}
+};
 for(const k of moneyFields){const l=node('label',k.replace('_cents','').replaceAll('_',' ')+' (USD)'),input=node('input');input.name=k;input.type='number';input.min='0';input.step='.01';input.required=true;l.append(input);$('calcfields').append(l);}
 $('calc').onsubmit=async e=>{e.preventDefault();try{const d=await api('contribution',{method:'POST',body:JSON.stringify(Object.fromEntries(moneyFields.map(k=>[k,Math.round(Number(e.target.elements[k].value)*100)])))});$('result').textContent=`Contribution: $${fmt(d.contribution_cents)} · Break-even CAC: ${d.break_even_cac_cents===null?'N/A':'$'+fmt(d.break_even_cac_cents)} · Break-even ROAS: ${d.break_even_roas===null?'N/A':d.break_even_roas.toFixed(2)+'x'}`;}catch(e){$('result').textContent=e.message;}};
 let editorialRows=[];const seoForm=$('seo-form');
-function showEditorial(){const r=editorialRows.find(p=>p.page_id===$('seo-page').value);if(!r)return;for(const k of ['title','description','keyword','review_note'])seoForm.elements[k].value=r[k];$('seo-status').textContent='Draft revision '+r.revision+' · '+r.path;}
-async function loadWorkspace(){const [w,p]=await Promise.all([api('workspace'),api('editorial')]);const previous=$('seo-page').value;editorialRows=p;
+function showEditorial(){if(current==='editorial')unsaved=false;const r=editorialRows.find(p=>p.page_id===$('seo-page').value);if(!r)return;for(const k of ['title','description','keyword','review_note'])seoForm.elements[k].value=r[k];$('seo-status').textContent='Draft revision '+r.revision+' · '+r.path;}
+async function loadMediaPages(){
+ const p=await api('editorial');
  if(!$('media-page').options.length){
   $('media-page').replaceChildren(...p.map(x=>new Option(x.page_id,x.page_id)));
-  await loadMedia();
  }
+ await loadMedia();
+}
+async function loadEditorial(){
+ const p=await api('editorial'),previous=$('seo-page').value;
+ editorialRows=p;
  $('seo-page').replaceChildren(...p.map(x=>new Option(x.path,x.page_id)));if(p.some(x=>x.page_id===previous))$('seo-page').value=previous;showEditorial();
+}
+async function loadWorkspace(){
+ const w=await api('workspace');
  const summary=$('health-summary');
  summary.replaceChildren();
  for(const [name,count,total] of [['Product variants',w.fields_complete,w.total],['Editorial drafts',w.editorial_filled,w.editorial_count]]){
@@ -85,7 +138,7 @@ async function loadWorkspace(){const [w,p]=await Promise.all([api('workspace'),a
  }));
 }
 $('seo-page').onchange=showEditorial;
-seoForm.onsubmit=async e=>{e.preventDefault();const r=editorialRows.find(p=>p.page_id===$('seo-page').value);if(!r)return;const patch={revision:r.revision};for(const k of ['title','description','keyword','review_note'])patch[k]=seoForm.elements[k].value;try{await api('editorial/'+r.page_id,{method:'PATCH',body:JSON.stringify(patch)});await loadWorkspace();await loadAudit();$('seo-status').textContent='Editorial draft saved locally.';}catch(e){$('seo-status').textContent=e.message;}};
+seoForm.onsubmit=async e=>{e.preventDefault();const r=editorialRows.find(p=>p.page_id===$('seo-page').value);if(!r)return;const patch={revision:r.revision};for(const k of ['title','description','keyword','review_note'])patch[k]=seoForm.elements[k].value;try{await api('editorial/'+r.page_id,{method:'PATCH',body:JSON.stringify(patch)});await loadEditorial();$('seo-status').textContent='Editorial draft saved locally.';}catch(e){$('seo-status').textContent=e.message;}};
 
 async function loadOrders(){
  $('order-stats').replaceChildren();$('order-rows').replaceChildren();
@@ -104,6 +157,7 @@ $('cms-compare').onclick=async()=>{try{const d=await api('editorial/sync-preview
 
 let mediaVersions=[],mediaRequest=0;
 function showVersion(){
+ if(current==='media')unsaved=false;
  const record=mediaVersions[$('media-history').selectedIndex];
  if(!record)return;
  $('media-view').value=record.view;
@@ -139,7 +193,6 @@ $('media-form').onsubmit=async event=>{
  try{
   await api('media/'+$('media-page').value,{method:'PATCH',body:JSON.stringify(patch)});
   await loadMedia();
-  await loadAudit();
   if(!$('media-fields').disabled)$('media-status').textContent='Saved revision '+mediaVersions[0].revision;
  }catch(error){
   $('media-status').textContent=error.message;
@@ -206,14 +259,18 @@ function paymentConnection(row,enabled,managed){
  };
  return form;
 }
+let gatewayRequest=0;
 async function loadPayments(message=''){
+ const request=++gatewayRequest;
  const status=$('payment-status');
  for(const id of ['connections','payment-history','gateway-nav','gateway-setup','gateway-options','gateway-versions','manual-settings'])$(id).replaceChildren();
  try{
   const data=await api('payments');
+  if(request!==gatewayRequest)return;
   status.textContent=message||(!data.enabled?'Connection changes require PostgreSQL and a configured vault key.':'Sandbox only');
   renderGatewaySettings(data);
   if(data.settings&&!location.pathname.match(/\/(paypal|stripe)$/))await loadManualMethods();
+  if(request!==gatewayRequest)return;
   $('payment-history').replaceChildren(...data.history.map(h=>node('p',new Date(h.created_at).toLocaleString()+' / '+h.actor+' / '+h.provider+' / '+h.action+' / revision '+h.revision)));
  }catch{status.textContent='Payment status unavailable.';}
 }
@@ -257,7 +314,6 @@ async function loadTransactions(){
   for(const item of data.rows){
    const row=node('tr'),cell=node('td'),a=node('a',item.id);
    a.href=txRoot+'/'+item.id;
-   a.onclick=e=>{if(e.ctrlKey||e.metaKey)return;e.preventDefault();history.pushState(null,'',a.href);showTransaction();};
    cell.append(a);
    row.append(node('td',new Date(item.updated_at).toLocaleString()),cell,node('td',item.provider),
     node('td',item.state),node('td',(item.amount/100).toFixed(2)));
@@ -318,11 +374,11 @@ async function showTransaction(verify=false){
   if(item.operations.length)txDetail.append(node('h4','Recent operator checks'));
   for(const log of item.operations)txDetail.append(node('div',new Date(log.created_at).toLocaleString()+' / '+log.actor+' / '+log.outcome,'event'));
  }catch(error){if(request===detailSequence)txDetail.replaceChildren(node('p',error.message));}
- if(request===detailSequence)txDetail.append(actionButton('Back to transactions',()=>{history.pushState(null,'',txRoot);showTransaction();}));
+ if(request===detailSequence)txDetail.append(actionButton('Back to transactions',()=>go(txRoot)));
 }
 $('transaction-search').onsubmit=e=>{
  e.preventDefault();txFilters=Object.fromEntries(new FormData(e.target));txPage=1;
- history.pushState(null,'',txRoot);showTransaction();loadTransactions();
+ go(txRoot);
 };
 $('tx-prev').onclick=()=>{txPage--;loadTransactions();};
 $('tx-next').onclick=()=>{txPage++;loadTransactions();};
@@ -335,7 +391,7 @@ $('tx-export').onclick=async()=>{
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
  }catch{txStatus.textContent='Export unavailable. Refresh the page to confirm the latest transactions.';}
 };
-addEventListener('popstate',()=>{if(!$('workspace').hidden)showTransaction();});
+
 
 const quick=$('quick-find'),results=$('quick-results');
 $('disconnect').onclick=()=>location.replace('/admin');
@@ -346,7 +402,7 @@ addEventListener('keydown',event=>{
  }
  if(event.key==='Escape'&&document.activeElement===quick){quick.value='';results.replaceChildren();}
 });
-quick.oninput=()=>{
+quick.oninput=async()=>{
  const query=quick.value.trim().toLowerCase();
  results.replaceChildren();
  if(!query)return;
@@ -356,9 +412,16 @@ quick.oninput=()=>{
   button.onclick=()=>{clearSearch();link.click();};
   results.append(button);
  }
+ if(!rows.length){
+  try{await loadCatalog();}catch{
+   if(!results.childElementCount&&quick.value.trim().toLowerCase()===query)results.textContent='SKU search unavailable.';
+   return;
+  }
+  if(quick.value.trim().toLowerCase()!==query)return;
+ }
  for(const row of rows.filter(v=>v.sku.toLowerCase().includes(query)).slice(0,10)){
   const button=node('button',row.sku);
-  button.onclick=()=>{clearSearch();select(row);$('editor').scrollIntoView();};
+  button.onclick=()=>go('/admin/variants/edit?sku='+encodeURIComponent(row.sku));
   results.append(button);
  }
  if(!results.childElementCount)results.textContent='No matching sections or SKUs.';
@@ -378,11 +441,6 @@ function renderGatewaySettings({settings,providers,enabled}){
   const a=node('a',provider?gatewayNames[provider]+' setup':'Installed gateways');
   a.href=paymentRoot+(provider?'/'+provider:'');
   if((selected||'')===provider)a.setAttribute('aria-current','page');
-  a.onclick=e=>{
-   if(e.ctrlKey||e.metaKey)return;
-   e.preventDefault();history.pushState(null,'',a.pathname);
-   loadPayments();$('payments').scrollIntoView();
-  };
   $('gateway-nav').append(a);
  }
  const setup=$('gateway-setup'),options=$('gateway-options');
@@ -452,9 +510,7 @@ function renderGatewaySettings({settings,providers,enabled}){
   versions.append(line);
  }
 }
-addEventListener('popstate',()=>{
- if(!$('workspace').hidden)loadPayments();
-});
+
 
 async function loadManualMethods(message=''){
  const target=$('manual-settings');
@@ -580,26 +636,151 @@ addEventListener('keydown',event=>{
  clearSearch();
  if(menu.getAttribute('aria-expanded')==='true'){closeMenu();menu.focus();}
 });
-function syncNavigation(){
- const path=location.pathname;
- const active=location.hash||(
-  path.startsWith('/admin/customers')?'/admin/customers':
-  path.includes('/payments')?'#payments':
-  ['/admin/seo','/admin/products'].includes(path)?path:'#overview');
- for(const link of document.querySelectorAll('#sidebar a')){
-  if(link.getAttribute('href')===active)link.setAttribute('aria-current','location');
+// Keep a single screen in the workspace. Detached forms keep their controls
+// and listeners, while the session token stays in this document's memory.
+const pages=new Map(Array.from($('panel-bank').children,page=>[page.id,page]));
+const links=Array.from($('sidebar').querySelectorAll('a'));
+const titles={
+ overview:['Store','overview','Review your catalog, content and store connections.'],
+ products:['','Products','Search the catalog, create drafts and manage product details.'],
+ orders:['Orders &','fulfillment'],customers:['','Customers'],
+ payments:['Sandbox','payments','Manage test connections and review payment activity.'],
+ media:['Product','media'],editorial:['SEO','editorial'],
+ discoverability:['SEO &','discoverability','Review search visibility and open a product to resolve issues.'],
+ 'seo-readiness':['SEO','readiness'],catalog:['Product','variants','Choose a SKU to view its pricing, stock and product identifiers.'],
+ editor:['Variant','editor'],inventory:['Stock','reconciliation'],
+ margin:['Contribution','margin'],audit:['Change','history','Review recent edits to local drafts.']
+};
+let products,customers,current,position=0,screenRequest=0,unsaved=false;
+for(const form of [edit,seoForm,$('media-form')])form.addEventListener('input',()=>{unsaved=true;});
+addEventListener('beforeunload',event=>{
+ if(unsaved){event.preventDefault();event.returnValue=true;}
+});
+function normalizeAddress(index){
+ const legacy=links.find(a=>adminRoute(a.pathname)===location.hash.slice(1));
+ const state={position:index};
+ if(!legacy&&history.state?.returnTo)state.returnTo=history.state.returnTo;
+ history.replaceState(state,'',legacy?.pathname||location.pathname+location.search);
+}
+function initializeScreens(){
+ $('panel-bank').remove();
+ position=history.state?.position??0;
+ normalizeAddress(position);
+ history.scrollRestoration='manual';
+ document.addEventListener('click',event=>{
+  const link=event.target.closest('a[href]');
+  if(!link||event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||
+    link.target||link.hasAttribute('download')||link.origin!==location.origin||!adminRoute(link.pathname))return;
+  event.preventDefault();
+  go(link.pathname+link.search);
+ });
+ addEventListener('popstate',event=>{
+  // An old bookmark such as /admin/products#orders can also be
+  // entered while the workspace is already open, without a new document.
+  const next=event.state?.position??position+1;
+  if(!event.state)normalizeAddress(next);
+  if(next===position)return;
+  if(!canLeave()){
+   history.go(position-next);
+   return;
+  }
+  position=next;
+  showScreen();
+ });
+ showScreen();
+}
+function canLeave(){
+ if(unsaved&&!confirm('Discard unsaved draft changes?'))return false;
+ if(current==='customers'&&customers&&!customers.canLeave())return false;
+ if(!products.leave())return false;
+ unsaved=false;
+ if(current==='customers'&&customers)customers.show('');
+ return true;
+}
+function go(url){
+ const target=new URL(url,location.origin);
+ if(target.origin!==location.origin||!adminRoute(target.pathname))return false;
+ const next=target.pathname+target.search;
+ const previous=location.pathname+location.search;
+ if(!canLeave())return false;
+ if(next!==previous){
+  const state={position:++position};
+  if(adminRoute(target.pathname)==='product-editor')state.returnTo=previous;
+  history.pushState(state,'',next);
+ }
+ return showScreen();
+}
+function showPayments(path){
+ const key=path.startsWith(txRoot)?'transactions':path.endsWith('/ledger')?'ledger':'settings';
+ for(const part of ['settings','transactions','ledger'])$('payment-'+part).hidden=part!==key;
+ for(const link of $('payment-pages').children){
+  if(link.pathname===(key==='settings'?'/admin/payments':'/admin/payments/'+key))link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
  }
- $('staff-field').hidden=$('products').hidden;
+ if(key==='transactions')return Promise.all([loadTransactions(),showTransaction()]);
+ if(key==='ledger')return loadLedger();
+ return loadPayments();
 }
-for(const event of ['popstate','hashchange'])addEventListener(event,syncNavigation);
-$('sidebar').addEventListener('click',event=>{
- const link=event.target.closest('a');
- if(!link)return;
- syncNavigation();
- if(link.id==='products-link'||link.id==='discover-link')$('staff-field').scrollIntoView();
-});
-new MutationObserver(syncNavigation).observe($('products'),{attributes:true,attributeFilter:['hidden']});
+async function showScreen(){
+ const request=++screenRequest,path=location.pathname;
+ gatewayRequest++;detailSequence++;
+ current=adminRoute(path);
+ const editing=current==='product-editor';
+ const active=editing?'products':current;
+ const [label,accent,description]=editing?
+   [path.endsWith('/new')?'New':path.endsWith('/duplicate')?'Duplicate':'Edit','product']:titles[current];
+ const title=$('screen-title');
+ title.replaceChildren(label?label+' ':'',node('span',accent));
+ $('screen-description').textContent=description||'';
+ document.title=title.textContent+' · rogercms';
+ for(const a of links){
+  if(adminRoute(a.pathname)===active)a.setAttribute('aria-current','page');
+  else a.removeAttribute('aria-current');
+ }
+ clearSearch();closeMenu();
+ $('screen-error').textContent='';
+ $('staff-field').hidden=!['products','discoverability','editor','catalog','media','editorial'].includes(active);
+ const denied=current==='customers'&&!customers?'Customer access unavailable.':
+  readOnly&&editing&&!path.endsWith('/edit')?'An editor session is required to create products.':'';
+ $('page-slot').replaceChildren(denied?node('p',denied):pages.get(current));
+ title.focus({preventScroll:true});
+ scrollTo(0,0);
+ if(denied)return;
+ try{
+  switch(current){
+   case 'overview':return await Promise.all([loadWorkspace(),loadCatalog()]);
+   case 'products':return await products.show();
+   case 'product-editor':return await products.showEditor();
+   case 'discoverability':return await products.showSeo();
+   case 'customers':return await customers.show(path);
+   case 'orders':return await loadOrders();
+   case 'payments':return await showPayments(path);
+   case 'catalog':return await loadCatalog();
+   case 'editor':{
+    const sku=new URLSearchParams(location.search).get('sku');
+    edit.reset();selected=null;
+    edit.querySelector('fieldset').disabled=true;
+    $('editstatus').textContent='';
+    $('selection').textContent=sku?'Loading variant…':'Select a variant from the catalog.';
+    if(!sku)return;
+    await loadCatalog();
+    if(request!==screenRequest)return;
+    const row=rows.find(v=>v.sku===sku);
+    if(row)select(row);
+    else $('selection').textContent='Variant unavailable. Choose another SKU.';
+    return;
+   }
+   case 'media':return await loadMediaPages();
+   case 'editorial':return await loadEditorial();
+   case 'seo-readiness':return await $('seo-refresh').onclick();
+   case 'inventory':return await $('inventory-refresh').onclick();
+   case 'audit':return await loadAudit();
+  }
+ }catch{
+  if(request===screenRequest)$('screen-error').textContent='Could not load this page. Select it again to retry.';
+  return false;
+ }
+}
 
 // Thin, locally drawn ribbons keep the private staff UI free of external assets.
 for(const [index,container] of [...document.querySelectorAll('.art')].entries()){

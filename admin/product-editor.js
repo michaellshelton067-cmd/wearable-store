@@ -188,7 +188,7 @@ export function productEditor({api,node,$,refresh}){
       details.append(node('summary','Observed inventory changes'));
       for(const event of row.inventory.history)details.append(node('p',event.observed_at+' ? '+
         event.snapshot.map(v=>v.sku+' '+(v.available??'unknown')).join(', ')));
-      const link=node('a','Open stock reconciliation');link.href='#inventory';
+      const link=node('a','Open stock reconciliation');link.href='/admin/inventory';
       inventory.append(details,link);
     }
     const media=node('fieldset'),library=node('div'),selection=node('div'),message=node('p');
@@ -424,17 +424,22 @@ export function productEditor({api,node,$,refresh}){
       inspector.replaceChildren(node('h4','Search preview'),node('strong',report.title||'Title missing'),
         node('p',report.description||'Description missing'));
       const metadata=resolveMetadata(data);
-      inspector.append(node('p','Inherited ? '+metadata.inheritedTitle+' ? '+metadata.inheritedDescription));
+      const inherited=[metadata.inheritedTitle,metadata.inheritedDescription].filter(Boolean);
+      if(inherited.length)inspector.append(node('p','Inherited · '+inherited.join(' · ')));
       for(const device of ['desktop','mobile']){
         const sample=searchPreview(data,device);
-        inspector.append(node('h4','Approximate '+device+' result'),node('strong',sample.title),node('p',sample.description));
+        if(sample.title||sample.description)inspector.append(node('h4','Approximate '+device+' result'),node('strong',sample.title),node('p',sample.description));
       }
-      inspector.append(node('h4','Social preview'),node('strong',metadata.socialTitle),node('p',metadata.socialDescription));
-      for(const issue of [...report.issues,...(id?row.overlap?.en||[]:[])]){
+      if(metadata.socialTitle||metadata.socialDescription)inspector.append(node('h4','Social preview'),node('strong',metadata.socialTitle),node('p',metadata.socialDescription));
+      const issues=[...report.issues,...(id?row.overlap?.en||[]:[])];
+      if(issues.length)inspector.append(node('h4','Review items ('+issues.length+')'));
+      for(const issue of issues){
         const field=controls.get(issue.field);
-        inspector.append(button(issue.severity+' · '+issue.reason+' — '+issue.remedy,()=>{
+        const fix=button(issue.reason+' — '+issue.remedy,()=>{
           if(field){field.select();field.input.focus();}else if(issue.field==='translation')localeTab.click();else if(issue.field==='prices')priceTab.click();else matrixTab.click();
-        }));
+        });
+        fix.prepend(node('span',issue.severity,issue.severity==='blocker'?'blocker':'warning'));
+        inspector.append(fix);
       }
     }
     let operation=crypto.randomUUID();
@@ -452,12 +457,12 @@ export function productEditor({api,node,$,refresh}){
       save.disabled=true;
       try{
         await api(id?'products/'+id:'products',{method:id?'PATCH':'POST',body:JSON.stringify(change)});
-        close(true);await refresh();
+        if(form.isConnected){close(true);await refresh();}
       }catch(error){
         status.textContent=error.message;save.disabled=false;
         if(id&&/revision conflict/i.test(error.message)){
           const latest=await api('products/'+id).catch(()=>null);
-          if(!latest)return;
+          if(!latest||!form.isConnected)return;
           const compare=node('section');
           compare.append(node('h4','Review changes against revision '+latest.revision));
           const chosen=[];
@@ -473,7 +478,7 @@ export function productEditor({api,node,$,refresh}){
             try{
               await api('products/'+id,{method:'PATCH',body:JSON.stringify({operation:crypto.randomUUID(),
                 revision:latest.revision,patch,reason:reason.value})});
-              close(true);await refresh();
+              if(form.isConnected){close(true);await refresh();}
             }catch(failure){status.textContent=failure.message;}
           }),button('Discard edits and reload',()=>{close(true);render(latest);}));
           status.append(compare);
@@ -506,7 +511,7 @@ export function productEditor({api,node,$,refresh}){
           try{
             await api('products/'+id,{method:'PATCH',body:JSON.stringify({action:'restore',from:Number(prior.value),
               reason:reason.value,operation:crypto.randomUUID(),revision:row.revision})});
-            close(true);await refresh();
+            if(form.isConnected){close(true);await refresh();}
           }catch(error){status.textContent=error.message;}
         }));
       }
@@ -541,11 +546,12 @@ export function productEditor({api,node,$,refresh}){
       main.append(link);
     }
     if(id)main.append(button('Archive',()=>{if(confirm('Archive this proposal?'))submit(true);}));
-    main.append(button('Close',()=>close()),status,form);
+    const toolbar=node('div',undefined,'list-heading');
+    toolbar.append(heading,button('Close',()=>refresh()));
+    main.append(status,form);
     const layout=node('div',undefined,'product-layout');layout.append(main,inspector);
-    host.append(heading,nav,layout);
-    preview();host.scrollIntoView();
+    host.append(toolbar,nav,layout);
+    preview();
   }
-  $('product-staff').addEventListener('input',()=>close(true));
-  return render;
+  return {render,close};
 }

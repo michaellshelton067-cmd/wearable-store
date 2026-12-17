@@ -65,7 +65,7 @@ test('private products require scoped staff, hide costs and serialize revisions'
     assert.equal(rows.length,1);
     if(process.env.PRODUCT_BROWSER==='true'){
       const {chromium}=await import('../storefront/node_modules/playwright-core/index.mjs');
-      const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome'});
+      const browser=await chromium.launch({...(process.env.ADMIN_TEST_BROWSER?{executablePath:process.env.ADMIN_TEST_BROWSER}:{channel:process.platform==='win32'?'msedge':'chrome'})});
       try{
         const tab=await browser.newPage({viewport:{width:390,height:844}});
         tab.setDefaultTimeout(20000);
@@ -83,7 +83,24 @@ test('private products require scoped staff, hide costs and serialize revisions'
         await tab.goBack();
         await tab.waitForSelector('#product-rows tr');
         assert.equal(await tab.inputValue('#product-query [name=q]'),'OR5');
+        const listUrl=tab.url();
+        await tab.getByRole('button',{name:'Duplicate',exact:true}).first().click();
+        await tab.waitForSelector('#product-edit form');
+        assert.equal(new URL(tab.url()).pathname,'/admin/products/'+id+'/duplicate');
+        assert.equal(await tab.locator('#products').count(),0);
+        await tab.getByRole('button',{name:'Close',exact:true}).click();
+        assert.equal(tab.url(),listUrl);
         await tab.getByRole('button',{name:'Edit',exact:true}).first().click();
+        await tab.waitForSelector('#product-edit form');
+        assert.equal(new URL(tab.url()).pathname,'/admin/products/'+id+'/edit');
+        await tab.reload();
+        await tab.fill('#token',editor);
+        await tab.click('#connect');
+        await tab.waitForSelector('#product-staff');
+        assert.equal(await tab.inputValue('#product-staff'),'');
+        assert.equal(await tab.locator('#product-edit form').count(),0);
+        await tab.fill('#product-staff',tokens[0]);
+        await tab.getByRole('button',{name:'Load product'}).click();
         await tab.locator('#product-edit nav').getByText('Internal links',{exact:true}).press('Enter');
         await tab.keyboard.press('Tab');
         assert.equal(await tab.locator('#product-edit nav[aria-label=Breadcrumb] a').first().getAttribute('href'),'/admin/products?');
@@ -103,6 +120,8 @@ test('private products require scoped staff, hide costs and serialize revisions'
         await tab.getByRole('button',{name:'Apply checked fields to this revision'}).click();
         await tab.waitForSelector('#product-edit form',{state:'detached'});
         assert.equal((await (await call(0)).json()).fields.description,description);
+        assert.equal(new URL(tab.url()).pathname,'/admin/products');
+        await tab.click('#menu');
         await tab.click('#discover-link');
         await tab.waitForSelector('#discoverability article');
         assert.equal(await tab.locator('#discoverability article').count(),1);
@@ -111,6 +130,8 @@ test('private products require scoped staff, hide costs and serialize revisions'
         assert.equal(await tab.locator('#discoverability article').count(),1);
         await tab.locator('#discoverability article button').first().click();
         await tab.waitForSelector('#product-edit form');
+        await tab.getByRole('button',{name:'Close',exact:true}).click();
+        assert.equal(new URL(tab.url()).pathname,'/admin/seo');
       }finally{await browser.close();}
     }
     assert.equal(rows[0].actor,staff[winner].id);

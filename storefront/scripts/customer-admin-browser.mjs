@@ -43,7 +43,7 @@ try{
  assert.equal(pages[0].rows.length,20);
  assert.equal(new Set(pages.flatMap(p=>p.rows.map(r=>r.id))).size,21);
  assert.equal((await api('/search',{sort:'constructor'})).status,422);
- browser=await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome',headless:true});
+ browser=await chromium.launch({...(process.env.ADMIN_TEST_BROWSER?{executablePath:process.env.ADMIN_TEST_BROWSER}:{channel:process.platform==='win32'?'msedge':'chrome'}),headless:true});
  const page=await browser.newPage({viewport:{width:390,height:840}});
  page.setDefaultTimeout(10000);
  async function login(key){
@@ -52,6 +52,11 @@ try{
  await page.goto(base+'/admin/customers/new');
  await login(token);
  await page.fill('#customer-form [name=name]',name);
+ page.once('dialog',dialog=>dialog.dismiss());
+ await page.click('#menu');
+ await page.click('#products-link');
+ assert.equal(await page.inputValue('#customer-form [name=name]'),name);
+ assert.equal(new URL(page.url()).pathname,'/admin/customers/new');
  await page.fill('#customer-form [name=tags]',suffix);
  await page.fill('#customer-form [name=note]','Internal <strong>note</strong>');
  await page.click('#customer-save');
@@ -70,6 +75,7 @@ try{
  await page.keyboard.press('Control+k');
  await page.fill('#quick-find','OR5-GOLD-6');
  await page.click('#quick-results button');
+ await page.locator('#selection').filter({hasText:'OR5-GOLD-6'}).waitFor();
  assert.match(await page.textContent('#selection'),/OR5-GOLD-6/);
  await page.click('#disconnect');
  await page.waitForSelector('#login');

@@ -50,7 +50,7 @@ try{
   const response=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+auth},body:'{}'});
   assert.equal(response.status,expected);
  }
- browser=await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome',headless:true});
+ browser=await chromium.launch({...(process.env.ADMIN_TEST_BROWSER?{executablePath:process.env.ADMIN_TEST_BROWSER}:{channel:process.platform==='win32'?'msedge':'chrome'}),headless:true});
  const page=await browser.newPage({viewport:{width:390,height:840}});
  page.setDefaultTimeout(10000);
  await page.goto(base+'/admin/settings/payments/stripe');
@@ -88,6 +88,7 @@ try{
  assert.equal(await page.inputValue('[name=bank-instructions]'),'Use test payments only');
  const installed=(await pool.query("SELECT to_regclass('public.sandbox_payments') AS table_name")).rows[0].table_name;
  if(installed&&(await pool.query('SELECT 1 FROM sandbox_payments WHERE provider IS NOT NULL LIMIT 1')).rowCount){
+  await page.click('#payment-pages a[href$="/transactions"]');
   await page.locator('#transactions a').first().click();
   await page.getByText('Payment events',{exact:true}).waitFor();
   await page.getByText('Back to transactions',{exact:true}).click();

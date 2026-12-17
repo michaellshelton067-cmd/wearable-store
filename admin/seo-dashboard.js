@@ -9,8 +9,7 @@ export function seoDashboard({api,node,$,edit,selection}){
   health.setAttribute('role','status');section.append(refresh,health,output);
   async function open(row,field){
     try{
-      const detail=await api('products/'+row.id);
-      edit(detail);
+      if(!await edit(row))return;
       const control=Array.from($('product-edit').querySelectorAll('[name]')).find(c=>c.name===field);
       const tab=control?.closest('fieldset')?.querySelector('legend')?.textContent||
         ({gallery:'Media',prices:'Pricing',variants:'Variants',inventory:'Inventory',related:'Internal links'})[field]||'Product feeds';

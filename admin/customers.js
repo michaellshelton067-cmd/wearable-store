@@ -1,4 +1,4 @@
-export function setupCustomers({api,node,$}){
+export function setupCustomers({api,node,$,go}){
  const link=$('customer-link'),section=$('customers'),form=$('customer-form'),list=$('customer-list');
  const status=$('customer-status'),search=$('customer-search'),save=$('customer-save');
  const root='/admin/customers';
@@ -21,12 +21,10 @@ export function setupCustomers({api,node,$}){
   form.elements.namedItem('name').focus({preventScroll:true});
  }
  async function show(path,message=''){
-  lastPath=path;
   const request=++sequence;
   dirty=false;current=null;list.hidden=true;form.hidden=true;
   section.hidden=!path.startsWith(root);
   if(section.hidden)return;
-  section.scrollIntoView({block:'start'});
   status.textContent='Loading customers...';
   $('customer-add').hidden=path!==root;
   try{
@@ -45,7 +43,6 @@ export function setupCustomers({api,node,$}){
    for(const row of data.rows){
     const tr=node('tr'),cell=node('td'),a=node('a',row.name||row.email||row.phone);
     a.href=root+'/'+row.id;
-    a.onclick=e=>{if(e.ctrlKey||e.metaKey)return;e.preventDefault();go(a.pathname);};
     cell.append(a);tr.append(cell);
     for(const value of [row.email,row.phone,row.tags.join(', '),new Date(row.created_at).toLocaleDateString()])tr.append(node('td',value||'-'));
     body.append(tr);
@@ -61,11 +58,6 @@ export function setupCustomers({api,node,$}){
    back.onclick=()=>go(root);status.append(back);
   }
  }
- function go(path){
-  if(!canLeave())return;
-  history.pushState(null,'',path);show(path);
- }
- link.onclick=e=>{e.preventDefault();go(root);};
  $('customer-add').onclick=()=>go(root+'/new');
  $('customer-cancel').onclick=()=>go(root);
  $('customer-prev').onclick=()=>{page--;show(root);};
@@ -83,17 +75,11 @@ export function setupCustomers({api,node,$}){
   for(const control of form.elements)control.disabled=true;
   try{
    const row=await api(current?'customers/'+current.id:'customers',{method:current?'PATCH':'POST',body:JSON.stringify(input)});
-   lastPath=root+'/'+row.id;history.replaceState(null,'',lastPath);showProfile(row);
+   history.replaceState(history.state,'',root+'/'+row.id);showProfile(row);
    status.textContent='Profile saved.';
   }catch(error){status.textContent=error.message;}
   finally{saving=false;for(const control of form.elements)control.disabled=false;}
  };
  addEventListener('beforeunload',e=>{if(dirty||saving){e.preventDefault();e.returnValue=true;}});
- let lastPath=location.pathname;
- addEventListener('popstate',()=>{
-  if(location.pathname===lastPath)return;
-  if(!canLeave()){history.pushState(null,'',lastPath);return;}
-  lastPath=location.pathname;show(lastPath);
- });
- if(location.pathname.startsWith(root))show(location.pathname);
+ return {show,canLeave};
 }
