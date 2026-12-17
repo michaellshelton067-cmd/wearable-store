@@ -3,6 +3,7 @@ import {assetRequest} from './product-assets.mjs';
 import {priceContext,nativeContext,releasedVariants} from './product-pricing.mjs';
 import {stockProjection} from './product-stock.mjs';
 import {facetPage} from './product-links.mjs';
+import {browseProducts,collectionItem} from './product-browse.mjs';
 
 export function privateProductRequest(headers){
   const token=process.env.PRODUCT_READ_TOKEN;
@@ -39,6 +40,7 @@ async function resolveProduct(pool,path){
   const {rows}=await pool.query(`SELECT r.snapshot,r.activated_at FROM wearable_draft.product_release r
     JOIN wearable_draft.product_proposal p USING(id) WHERE r.state='active' AND p.status<>'archived' ORDER BY r.id`);
   const pages=rows.flatMap(({snapshot})=>snapshot.pages.map(p=>p.path));
+  if(path==='/browse'||path.startsWith('/browse?'))return browseProducts(rows,path,releasedCommerce);
   if(path==='/collection'||path.startsWith('/collection?')){
     const url=new URL(path,'https://local.internal');
     const category=url.searchParams.get('category'),collection=url.searchParams.get('collection');
@@ -51,8 +53,7 @@ async function resolveProduct(pool,path){
       const intro=category?s.fields.categoryIntro:collection&&s.fields.collections===collection?s.fields.collectionIntro:null;
       if(intro)introductions.add(intro);
       const live=await releasedCommerce(s);
-      list.push({name:page.name,path:page.path,description:page.metadata.description,
-        available:Object.values(live).reduce((a,v)=>a+v.available,0)});
+      list.push(collectionItem(s,page,live));
     }
     const count=Math.max(1,Math.ceil(list.length/20));
     const curated={category,collection,pages:count,available:list.reduce((a,p)=>a+p.available,0),description:introductions.size===1?[...introductions][0]:null};
