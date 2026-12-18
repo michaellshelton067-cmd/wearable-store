@@ -12,11 +12,17 @@ export function Logo(){
   return <div className="roger-brand"><Icon/>rogercms</div>
 }
 
-export function Dashboard(){
+export function Dashboard({home=false}:{home?:boolean}={}){
   return <header className="roger-heading">
-    <div className="roger-identity"><strong>rogercms</strong> <span>Rogercms.com</span></div>
-    <h1>Content <span>workspace</span></h1>
-    <p>Manage page metadata, brand settings and team access.</p>
+    <div>
+      <div className="roger-identity"><strong>rogercms</strong> <span>Rogercms.com</span></div>
+      <h1>Content <span>workspace</span></h1>
+      <p>Manage page metadata, brand settings and team access.</p>
+    </div>
+    {!home&&<nav aria-label="Content tools" className="roger-tools">
+      <a href="/admin/globals/brand-settings">Brand settings</a>
+      <a href="/admin/collections/seo-pages/create"><span aria-hidden="true">+</span> New SEO page</a>
+    </nav>}
   </header>
 }
 

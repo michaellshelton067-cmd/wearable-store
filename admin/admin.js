@@ -61,7 +61,7 @@ $('connect').onclick=async()=>{
   const {role}=await api('session');
   readOnly=role!=='editor';
   $('session-role').textContent=readOnly?'Read-only':'Editor session';
-  for(const field of screens.querySelectorAll('#seo-form input,#seo-form textarea,#seo-form button,#media-view,#media-alt,#media-caption,#media-form button')){
+  for(const field of screens.querySelectorAll('#seo-form input,#seo-form textarea,#seo-save,#media-view,#media-alt,#media-caption,#media-form button')){
    field.disabled=readOnly;
   }
   const features=readOnly?{}:await api('features').catch(()=>({}));
@@ -105,7 +105,23 @@ edit.onsubmit=async e=>{
 for(const k of moneyFields){const l=node('label',k.replace('_cents','').replaceAll('_',' ')+' (USD)'),input=node('input');input.name=k;input.type='number';input.min='0';input.step='.01';input.required=true;l.append(input);$('calcfields').append(l);}
 $('calc').onsubmit=async e=>{e.preventDefault();try{const d=await api('contribution',{method:'POST',body:JSON.stringify(Object.fromEntries(moneyFields.map(k=>[k,Math.round(Number(e.target.elements[k].value)*100)])))});$('result').textContent=`Contribution: $${fmt(d.contribution_cents)} · Break-even CAC: ${d.break_even_cac_cents===null?'N/A':'$'+fmt(d.break_even_cac_cents)} · Break-even ROAS: ${d.break_even_roas===null?'N/A':d.break_even_roas.toFixed(2)+'x'}`;}catch(e){$('result').textContent=e.message;}};
 let editorialRows=[];const seoForm=$('seo-form');
-function showEditorial(){if(current==='editorial')unsaved=false;const r=editorialRows.find(p=>p.page_id===$('seo-page').value);if(!r)return;for(const k of ['title','description','keyword','review_note'])seoForm.elements[k].value=r[k];$('seo-status').textContent='Draft revision '+r.revision+' · '+r.path;}
+function previewEditorial(){
+ const title=seoForm.elements.title.value.trim();
+ const description=seoForm.elements.description.value.trim();
+ $('seo-heading').textContent=title||'Page title';
+ $('seo-copy').textContent=description||'Your meta description will appear here.';
+ $('seo-length').textContent='Title '+title.length+' / 120 · Description '+description.length+' / 320';
+}
+seoForm.addEventListener('input',previewEditorial);
+function showEditorial(){
+ if(current==='editorial')unsaved=false;
+ const r=editorialRows.find(p=>p.page_id===$('seo-page').value);
+ if(!r)return;
+ for(const k of ['title','description','keyword','review_note'])seoForm.elements[k].value=r[k]??'';
+ $('seo-path').textContent=r.path;
+ $('seo-status').textContent='Draft revision '+r.revision+' · '+r.path;
+ previewEditorial();
+}
 async function loadMediaPages(){
  const p=await api('editorial');
  if(!$('media-page').options.length){
@@ -643,13 +659,23 @@ addEventListener('keydown',event=>{
 // Keep a single screen in the workspace. Detached forms keep their controls
 // and listeners, while the session token stays in this document's memory.
 const pages=new Map(Array.from(screens.children,page=>[page.id,page]));
+// Move the live controls rather than cloning forms or copying credentials.
+const actionBars=new Map(Array.from(pages,([key,page])=>[key,page.querySelector(':scope > .page-actions')]));
+function mountScreen(key,denied){
+ const page=pages.get(key),actions=actionBars.get(key);
+ const staff=$('staff-field'),slot=denied?null:page.querySelector('[data-staff]');
+ staff.hidden=!slot&&key!=='catalog';
+ (slot||$('staff-home')).append(staff);
+ $('screen-actions').replaceChildren(...(actions&&!denied?[actions]:[]));
+ $('page-slot').replaceChildren(denied?node('p',denied):page);
+}
 const links=Array.from($('sidebar').querySelectorAll('a'));
 const titles={
  overview:['Store','overview','Review your catalog, content and store connections.'],
- products:['','Products','Search the catalog, create drafts and manage product details.'],
+ products:['','Products','Manage your catalog, pricing and draft products.'],
  orders:['Orders &','fulfillment'],customers:['','Customers'],
  payments:['Sandbox','payments','Manage test connections and review payment activity.'],
- media:['Product','media'],editorial:['SEO','editorial'],
+ media:['Product','media','Manage schematic views and accessible image descriptions.'],editorial:['SEO','editorial','Edit private drafts and review how they could appear in search.'],
  discoverability:['SEO &','discoverability','Review search visibility and open a product to resolve issues.'],
  'seo-readiness':['SEO','readiness'],catalog:['Product','variants','Choose a SKU to view its pricing, stock and product identifiers.'],
  editor:['Variant','editor'],inventory:['Stock','reconciliation'],
@@ -743,10 +769,9 @@ async function showScreen(){
  }
  clearSearch();closeMenu();
  $('screen-error').textContent='';
- $('staff-field').hidden=!['products','discoverability','editor','catalog','media','editorial'].includes(active);
  const denied=current==='customers'&&!customers?'Customer access unavailable.':
   readOnly&&editing&&!path.endsWith('/edit')?'An editor session is required to create products.':'';
- $('page-slot').replaceChildren(denied?node('p',denied):pages.get(current));
+ mountScreen(current,denied);
  title.focus({preventScroll:true});
  scrollTo(0,0);
  if(denied)return;

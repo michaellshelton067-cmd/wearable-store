@@ -12,23 +12,23 @@ if (process.env.RAILWAY_PUBLIC_DOMAIN || process.env.RAILWAY_TCP_PROXY_DOMAIN) t
 const isEditor: Access = ({req}) => req.user?.collection === 'editors'
 const canRead: Access = ({req}) => req.user?.collection === 'editors' || req.user?.collection === 'readers'
 const editors: CollectionConfig = {
- slug:'editors', auth: true,
+ slug:'editors', admin:{group:'Team access'}, auth: true,
  access:{read:isEditor,create:isEditor,update:isEditor,delete:isEditor},
  fields:[],
 }
 const readers: CollectionConfig = {
- slug:'readers',auth:{useAPIKey:true,disableLocalStrategy:true},
+ slug:'readers',admin:{group:'Team access'},auth:{useAPIKey:true,disableLocalStrategy:true},
  access:{read:isEditor,create:isEditor,update:isEditor,delete:isEditor},
  fields:[],
 }
 const seoPages: CollectionConfig = {
- slug:'seo-pages', labels:{singular:'SEO page',plural:'SEO pages'}, access:{read:canRead,create:isEditor,update:isEditor,delete:isEditor},
+ slug:'seo-pages', admin:{group:'Content',useAsTitle:'title'}, labels:{singular:'SEO page',plural:'SEO pages'}, access:{read:canRead,create:isEditor,update:isEditor,delete:isEditor},
  fields:[
   {name:'pageId',type:'select',required:true,unique:true,options:['deep-rose','gold','stealth','brushed-silver','silver','black']},
   {name:'title',type:'text',maxLength:120,required:true},
   {name:'description',type:'textarea',maxLength:320,required:true},
-  {name:'keyword',type:'text',maxLength:120},
-  {name:'reviewNote',type:'textarea',maxLength:1000},
+  {name:'keyword',admin:{position:'sidebar'},type:'text',maxLength:120},
+  {name:'reviewNote',admin:{position:'sidebar'},type:'textarea',maxLength:1000},
  ],
 }
 // Immutable internal revisions. Public REST, GraphQL and ordinary editor sessions

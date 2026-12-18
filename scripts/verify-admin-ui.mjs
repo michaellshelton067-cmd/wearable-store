@@ -63,6 +63,13 @@ try{
   assert.equal(await page.inputValue('#token'),'');
   assert.equal(await page.locator('#stats .stat').count(),5);
   await scan();
+  async function checkGrid(id,stacked=false){
+    const grid=page.locator('#'+id);
+    const main=await grid.locator(':scope > .surface').boundingBox();
+    const tools=await grid.locator(':scope > .tools .surface').last().boundingBox();
+    assert.ok(stacked?tools.y>=main.y+main.height:tools.x>=main.x+main.width,id);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),id);
+  }
   async function screen(id,path){
     await page.waitForURL(url=>url.pathname===path);
     await page.waitForSelector('#page-slot > #'+id);
@@ -73,6 +80,8 @@ try{
     assert.equal(await page.locator('#admin-screens').count(),0);
     assert.equal(await page.textContent('#sidebar .local-port'),portLabel);
     assert.equal(await page.locator('main h1:visible').count(),1);
+    assert.deepEqual(await page.evaluate(()=>['body','#screen-title','#sidebar a[aria-current=page]']
+      .map(selector=>getComputedStyle(document.querySelector(selector)).fontSize)),['12px','14px','12px']);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),id);
   }
   await screen('overview','/admin');
@@ -84,10 +93,37 @@ try{
   await page.waitForSelector('#product-staff');
   assert.ok(await page.isHidden('#product-filters [name=category]'));
   await scan();
-  await page.click('#product-new');
+  await checkGrid('products');
+  const create=page.locator('#screen-actions #product-new');
+  assert.ok(await create.evaluate(b=>parseFloat(getComputedStyle(b).borderTopLeftRadius)>=b.offsetHeight/2));
+  await page.click('#screen-actions #product-import');
+  await page.waitForSelector('#batch-tools[open] input[type=file]');
+  await page.waitForSelector('#product-import[aria-expanded=true]');
+  await page.click('#product-import');
+  await page.waitForSelector('#product-import[aria-expanded=false]');
+  await create.click();
   await screen('product-editor','/admin/products/new');
   assert.equal(await page.locator('#products,#product-rows').count(),0);
   await scan();
+  await checkGrid('product-editor');
+  assert.ok(await page.isVisible('#screen-actions #editor-actions [form=product-draft]'));
+  await page.setViewportSize({width:820,height:900});
+  await checkGrid('product-editor');
+  await page.setViewportSize({width:390,height:844});
+  await checkGrid('product-editor',true);
+  assert.ok(await page.locator('#product-edit > nav button').evaluateAll(tabs=>
+    tabs.every(tab=>tab.scrollWidth<=tab.clientWidth)));
+  await scan();
+  await page.setViewportSize({width:1420,height:940});
+  await page.fill('#product-edit [name=name]','Temporary draft');
+  const sampleTitle=page.locator('#editor-extra .snippet strong');
+  assert.equal(await sampleTitle.textContent(),'Temporary draft');
+  await page.fill('#product-edit [name=name]','A'.repeat(64));
+  assert.equal(await sampleTitle.textContent(),'A'.repeat(59)+'…');
+  await page.getByRole('button',{name:'Mobile',exact:true}).click();
+  assert.equal(await sampleTitle.textContent(),'A'.repeat(47)+'…');
+  await page.locator('.preview-modes').getByText('Social').click();
+  assert.equal(await sampleTitle.textContent(),'A'.repeat(64));
   await page.fill('#product-edit [name=name]','Temporary draft');
   page.once('dialog',d=>d.dismiss());
   await page.click('#sidebar a[href="/admin/orders"]');
@@ -114,6 +150,17 @@ try{
     if(id==='orders'){
       await page.waitForFunction(()=>!!document.getElementById('orders-status').textContent);
       assert.ok(!requests.some(p=>p.includes('/payments')));
+      await scan();
+    }
+    if(id==='editorial'){
+      await checkGrid(id);
+      await page.waitForSelector('#seo-page option',{state:'attached'});
+      await page.fill('#seo-form [name=title]','Draft title');
+      await page.fill('#seo-form [name=description]','Draft preview');
+      assert.equal(await page.textContent('#seo-heading'),'Draft title');
+      assert.equal(await page.textContent('#seo-copy'),'Draft preview');
+      await page.click('#screen-actions #seo-save');
+      await page.getByText('Editorial draft saved locally.').waitFor();
       await scan();
     }
     if(id==='payments'){
@@ -170,11 +217,21 @@ try{
   await page.waitForSelector('#workspace');
   assert.ok(await page.isHidden('#customer-link'));
   await scan();
+  await page.click('#menu');
+  await page.click('#products-link');
+  await screen('products','/admin/products');
+  await checkGrid('products',true);
+  assert.ok(await page.isHidden('#product-new'));
+  assert.ok(await page.isHidden('#product-import'));
   for(const id of ['editorial','orders','catalog']){
     await page.click('#menu');
     await page.click('#sidebar a[href="/admin/'+routes[id]+'"]');
     assert.equal(await page.getAttribute('#menu','aria-expanded'),'false');
     await screen(id,'/admin/'+routes[id]);
+    if(id==='editorial'){
+      await checkGrid(id,true);
+      assert.ok(await page.isDisabled('#seo-save'));
+    }
     await scan();
   }
   await page.fill('#search','OR5-GOLD-6');

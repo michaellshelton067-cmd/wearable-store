@@ -2,7 +2,7 @@ import {presetPanel} from '/product-presets.js';
 import {resolveMetadata,searchPreview} from '/product-metadata.mjs';
 import {groups,inspect,localizedFields,choices} from './product-rules.mjs';
 
-export function productEditor({api,node,$,refresh}){
+export function productEditor({api,node,$,refresh,readOnly}){
   const host=$('product-edit');
   let dirty=false;
   addEventListener('beforeunload',event=>{
@@ -12,6 +12,8 @@ export function productEditor({api,node,$,refresh}){
     if(!force&&dirty&&!confirm('Discard unsaved product changes?'))return false;
     dirty=false;
     host.replaceChildren();
+    $('editor-actions').replaceChildren();
+    $('editor-extra').replaceChildren();
     return true;
   }
   function render(row,duplicate=false){
@@ -26,7 +28,7 @@ export function productEditor({api,node,$,refresh}){
       const b=node('button',title);b.type='button';b.onclick=action;return b;
     }
     for(const [name,entries] of Object.entries(groups)){
-      const group=node('fieldset');
+      const group=node('fieldset',undefined,'field-grid');
       group.append(node('legend',name));
       group.hidden=name!=='General';
       const select=()=>{
@@ -418,28 +420,45 @@ export function productEditor({api,node,$,refresh}){
     const reason=node('input'),label=node('label','Reason for change');
     reason.required=true;label.append(reason);
     const save=node('button','Save draft');
-    form.append(label,save);
+    form.id='product-draft';
+    save.setAttribute('form',form.id);
+    save.hidden=save.disabled=readOnly;
+    form.append(label);
+    const modes=node('div',undefined,'preview-modes'),snippet=node('div',undefined,'snippet');
+    const full=node('details'),review=node('div'),modeHeading=node('h4','Search preview');
+    modes.setAttribute('role','group');
+    modes.setAttribute('aria-label','Preview format');
+    let mode='Desktop';
+    for(const format of ['Desktop','Mobile','Social']){
+      modes.append(button(format,()=>{mode=format;renderSnippet(values());}));
+    }
+    inspector.append(modeHeading,modes,snippet,full,review);
+    function renderSnippet(data){
+      const metadata=resolveMetadata(data);
+      for(const control of modes.children)control.setAttribute('aria-pressed',String(control.textContent===mode));
+      modeHeading.textContent=mode==='Social'?'Social preview':'Search preview';
+      const sample=mode==='Social'?{title:metadata.socialTitle,description:metadata.socialDescription}
+        :searchPreview(data,mode.toLowerCase());
+      snippet.replaceChildren(node('strong',sample.title||'Title missing'),node('p',sample.description||'Description missing'));
+      full.hidden=!metadata.title&&!metadata.description;
+      full.replaceChildren(node('summary','Full search metadata'),
+        node('strong',metadata.title||'Title missing'),node('p',metadata.description||'Description missing'));
+      const sources=[!data.title&&data.name&&'name',!data.meta&&(data.summary?'summary':data.description&&'description')].filter(Boolean);
+      if(sources.length)full.append(node('small','Inherited from product '+sources.join(' and ')+'.'));
+    }
     function preview(){
       const data=values(),report=inspect(data);
-      inspector.replaceChildren(node('h4','Search preview'),node('strong',report.title||'Title missing'),
-        node('p',report.description||'Description missing'));
-      const metadata=resolveMetadata(data);
-      const inherited=[metadata.inheritedTitle,metadata.inheritedDescription].filter(Boolean);
-      if(inherited.length)inspector.append(node('p','Inherited · '+inherited.join(' · ')));
-      for(const device of ['desktop','mobile']){
-        const sample=searchPreview(data,device);
-        if(sample.title||sample.description)inspector.append(node('h4','Approximate '+device+' result'),node('strong',sample.title),node('p',sample.description));
-      }
-      if(metadata.socialTitle||metadata.socialDescription)inspector.append(node('h4','Social preview'),node('strong',metadata.socialTitle),node('p',metadata.socialDescription));
+      renderSnippet(data);
+      review.replaceChildren();
       const issues=[...report.issues,...(id?row.overlap?.en||[]:[])];
-      if(issues.length)inspector.append(node('h4','Review items ('+issues.length+')'));
+      if(issues.length)review.append(node('h4','Review items ('+issues.length+')'));
       for(const issue of issues){
         const field=controls.get(issue.field);
         const fix=button(issue.reason+' — '+issue.remedy,()=>{
           if(field){field.select();field.input.focus();}else if(issue.field==='translation')localeTab.click();else if(issue.field==='prices')priceTab.click();else matrixTab.click();
         });
         fix.prepend(node('span',issue.severity,issue.severity==='blocker'?'blocker':'warning'));
-        inspector.append(fix);
+        review.append(fix);
       }
     }
     let operation=crypto.randomUUID();
@@ -523,12 +542,12 @@ export function productEditor({api,node,$,refresh}){
     }
     const main=node('div');
     const reusable=['category','type','collections','tags','shipping','brand','vendor','attributes','compatibility','sizing','returns','delivery','intent'];
-    main.append(presetPanel({api,node,kind:'template',
+    const templates=presetPanel({api,node,kind:'template',
       read:()=>Object.fromEntries(Object.entries(values()).filter(([key])=>reusable.includes(key))),
       apply:settings=>{
         for(const [key,value] of Object.entries(settings))if(reusable.includes(key))controls.get(key).input.value=value;
         form.oninput();
-      }}));
+      }});
     if(id&&original.category&&row.categoryState){
       const state=row.categoryState;
       main.append(button((state.archived?'Restore':'Archive')+' category '+original.category,async()=>{
@@ -546,11 +565,15 @@ export function productEditor({api,node,$,refresh}){
       main.append(link);
     }
     if(id)main.append(button('Archive',()=>{if(confirm('Archive this proposal?'))submit(true);}));
-    const toolbar=node('div',undefined,'list-heading');
-    toolbar.append(heading,button('Close',()=>refresh()));
+    const closeButton=button('Close',()=>refresh());
+    closeButton.className='secondary';
+    $('editor-actions').append(closeButton,save);
+    const templatePanel=node('div',undefined,'surface');
+    templatePanel.append(templates);
+    inspector.className='surface inspector';
+    $('editor-extra').append(templatePanel,inspector);
     main.append(status,form);
-    const layout=node('div',undefined,'product-layout');layout.append(main,inspector);
-    host.append(toolbar,nav,layout);
+    host.append(heading,nav,main);
     preview();
   }
   return {render,close};

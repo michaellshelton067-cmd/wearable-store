@@ -77,6 +77,8 @@ test('private products require scoped staff, hide costs and serialize revisions'
         await tab.click('#product-query button');
         await tab.waitForSelector('#product-rows tr');
         assert.match(await tab.textContent('#product-rows'),/unknown/);
+        assert.ok(await tab.locator('#product-rows .mobile-column').first().isVisible());
+        assert.ok(await tab.locator('#products .payment-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth));
         await tab.fill('#product-query [name=q]','absent');
         await tab.click('#product-query button');
         await tab.getByText('0 matches',{exact:false}).waitFor();
@@ -112,7 +114,7 @@ test('private products require scoped staff, hide costs and serialize revisions'
         await tab.getByLabel('Reason for change',{exact:true}).first().fill('Browser check');
         const latest=await (await call(0)).json();
         assert.equal((await call(1,url,{...change({description:'Concurrent '+randomUUID()}),revision:latest.revision})).status,200);
-        await tab.locator('#product-edit').getByText('Save draft').click();
+        await tab.locator('#screen-actions').getByText('Save draft').click();
         const keep=tab.getByLabel('Keep my description',{exact:false});
         await keep.waitFor();
         assert.equal(await keep.isChecked(),false);

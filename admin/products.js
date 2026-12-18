@@ -10,7 +10,16 @@ export function setupProducts({api,$,node,go,readOnly}) {
   const reason=node('input'),file=node('input'),report=node('pre'),apply=node('button','Apply preview');
   batch.hidden=readOnly;
   batch.append(node('summary','Bulk edit, CSV import and export'));
-  panel.querySelector('#product-query').after(batch);
+  batch.id='batch-tools';
+  const importButton=$('product-import');
+  importButton.hidden=readOnly;
+  importButton.setAttribute('aria-controls',batch.id);
+  importButton.setAttribute('aria-expanded','false');
+  batch.ontoggle=()=>importButton.setAttribute('aria-expanded',String(batch.open));
+  importButton.onclick=()=>{
+    batch.open=!batch.open;
+    if(batch.open)batch.querySelector('summary').focus();
+  };
   file.type='file';file.accept='.csv';
   for(const key of ['title','meta','topic','summary','category','brand','collections','description','vendor','socialTitle'])
     field.add(new Option(key,key));
@@ -44,7 +53,7 @@ export function setupProducts({api,$,node,go,readOnly}) {
     control.onclick=()=>run(action);batch.append(control);
   }
   apply.onclick=()=>run('apply');reset();batch.append(apply,report);
-  const editor=productEditor({api,node,$,refresh:()=>go(history.state?.returnTo||'/admin/products')});
+  const editor=productEditor({api,node,$,readOnly,refresh:()=>go(history.state?.returnTo||'/admin/products')});
   const edit=(row,duplicate=false)=>go('/admin/products/'+row.id+(duplicate?'/duplicate':'/edit'));
   const dashboard=seoDashboard({api,node,$,edit,selection:selected});
   async function showEditor(){
@@ -67,7 +76,7 @@ export function setupProducts({api,$,node,go,readOnly}) {
       const detail=await api('products/'+id);
       if(request!==generation)return false;
       editor.render(detail,location.pathname.endsWith('/duplicate'));
-      if(readOnly)for(const field of host.querySelectorAll('input,select,textarea,button:not(nav button)')){
+      if(readOnly)for(const field of $('product-editor').querySelectorAll('#product-edit input,#product-edit select,#product-edit textarea,#product-edit button:not(nav button),#editor-extra :is(input,select,textarea,button)')){
         if(field.textContent!=='Close')field.disabled=true;
       }
       return true;
@@ -81,7 +90,7 @@ export function setupProducts({api,$,node,go,readOnly}) {
   const columns=Array.from(panel.querySelectorAll('thead th')).slice(1).map((header,i)=>{
     const toggle=node('input');toggle.type='checkbox';toggle.checked=true;
     toggle.onchange=applyColumns;
-    const label=node('label',header.textContent);label.append(toggle);return {toggle,label,index:i+1};
+    const label=node('label',header.textContent);label.append(toggle);return {toggle,label,index:i+1,heading:header.textContent};
   });
   function applyColumns(){
     for(const {toggle,index} of columns)for(const row of body.closest('table').rows)
@@ -92,7 +101,7 @@ export function setupProducts({api,$,node,go,readOnly}) {
     for(const c of columns)c.toggle.checked=!settings.hidden.includes(c.index);
     go('/admin/products?'+settings.query);
   }});
-  view.append(...columns.map(c=>c.label));form.before(view);
+  view.append(...columns.map(c=>c.label));$('catalog-tools').append(view,batch);
   $('product-new').hidden=readOnly;
   $('product-new').onclick=()=>go('/admin/products/new');
   const money=n=>n===null?'Unknown':'$'+(n/100).toFixed(2);
@@ -118,7 +127,7 @@ export function setupProducts({api,$,node,go,readOnly}) {
     previous.disabled=next.disabled=true;
     if([...$('product-filters').querySelectorAll('[name]')].some(field=>field.value))$('product-filters').open=true;
     if(!$('product-staff').value){
-      summary.textContent='Enter your product staff credential above and select Search products.';
+      summary.textContent='Enter your staff credential to search the catalog.';
       return;
     }
     summary.textContent='Loading products…';
@@ -126,32 +135,43 @@ export function setupProducts({api,$,node,go,readOnly}) {
       const result=await api('products?'+params);
       if(request!==generation)return;
       for(const row of result.rows){
-        const tr=node('tr'),title=node('td');
+        const tr=node('tr'),title=node('td'),entry=node('div',undefined,'product-entry');
         const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
         icon.setAttribute('aria-hidden','true');
         icon.setAttribute('width','36');icon.setAttribute('height','36');
         const ring=document.createElementNS(icon.namespaceURI,'circle');
         for(const [key,value] of Object.entries({cx:18,cy:18,r:12,stroke:row.swatch||'currentColor','stroke-width':5,fill:'none'}))ring.setAttribute(key,value);
         icon.append(ring);
-        if(row.swatch)title.append(icon);
+        if(row.swatch)entry.append(icon);
         if(row.has_cover&&row.status!=='archived'){
           const cover=node('canvas');cover.setAttribute('aria-hidden','true');
           cover.width=cover.height=36;cover.dataset.id=row.id;
-          title.prepend(cover);covers.observe(cover);
+          entry.prepend(cover);covers.observe(cover);
         }
         const mark=node('input');mark.type='checkbox';mark.checked=selected.has(row.id);
         mark.setAttribute('aria-label','Select '+row.id);
         mark.onchange=()=>{reset();if(mark.checked)selected.set(row.id,row.revision);else selected.delete(row.id);};
-        title.append(mark);
-        title.append(node('strong',row.name),node('br'),node('small',row.id));
+        const identity=node('div');
+        identity.append(node('strong',row.name),node('small',row.id));
+        entry.prepend(mark);
+        entry.append(identity);
+        title.append(entry);
         for(const action of readOnly?['View']:['Edit','Duplicate']){
           const control=node('button',action);
           control.onclick=()=>edit(row,action==='Duplicate');
-          title.append(control);
+          identity.append(control);
         }
-        tr.append(title,node('td',row.status+' · r'+row.revision),node('td',row.variants),
-          node('td',money(row.low)+(row.low===row.high?'':' – '+money(row.high))),
-          node('td',row.stock),node('td',row.issues.join(', ')||'No missing fields'));
+        tr.append(title);
+        const values=[row.status+' · r'+row.revision,row.variants,
+          money(row.low)+(row.low===row.high?'':' – '+money(row.high)),
+          row.stock,row.issues.join(', ')||'No missing fields'];
+        for(const {heading,index} of columns){
+          const cell=node('td',values[index-1]);
+          const caption=node('span',heading,'mobile-column');
+          caption.setAttribute('aria-hidden','true');
+          cell.prepend(caption);
+          tr.append(cell);
+        }
         body.append(tr);
       }
       applyColumns();

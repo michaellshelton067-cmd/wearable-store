@@ -1,12 +1,13 @@
 export function seoDashboard({api,node,$,edit,selection}){
-  const section=$('discoverability'),query=node('input'),severity=node('select'),owner=node('input');
+  const section=$('discovery-results'),query=node('input'),severity=node('select'),owner=node('input');
   const output=node('div'),health=node('p'),refresh=node('button','Refresh checks');
   let data;
+  health.textContent='Enter your staff credential and select Refresh checks.';
   for(const option of ['all','blocker','warning','unchecked','archived'])severity.add(new Option(option,option));
   for(const [name,field] of [['Topic, category, path or product',query],['Severity or state',severity],['Owner',owner]]){
-    const label=node('label',name);label.append(field);section.append(label);field.oninput=draw;
+    const label=node('label',name);label.append(field);$('discovery-filters').append(label);field.oninput=draw;
   }
-  health.setAttribute('role','status');section.append(refresh,health,output);
+  health.setAttribute('role','status');section.append(health,output);$('discovery-actions').append(refresh);
   async function open(row,field){
     try{
       if(!await edit(row))return;
