@@ -1,0 +1,85 @@
+name: Dependency security review
+on:
+  push:
+    branches: ['dev/full-stack-integration']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: ['.', 'storefront', 'providers/medusa', 'providers/payload']
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Prepare audit lockfile if missing
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          fi
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev --audit-level=high
+  remediation-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: ['providers/medusa', 'providers/payload']
+        include:
+          - directory: providers/medusa
+            artifact: medusa-security-candidate
+          - directory: providers/payload
+            artifact: payload-security-candidate
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Resolve targeted patched dependencies
+        run: |
+          npm pkg set 'overrides.dompurify=^3.4.19'
+          if [ "${{ matrix.directory }}" = providers/medusa ]; then
+            npm pkg set 'overrides.ajv@^8.0.0=^8.18.0'
+          fi
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Audit candidate
+        run: npm audit --omit=dev --audit-level=high
+      - name: Verify reproducible installation
+        run: npm ci --no-audit --no-fund
+      - name: Build patched application
+        run: npm run build
+        env:
+          DATABASE_URL: postgresql://ci:disposable_ci_only@127.0.0.1:5432/${{ matrix.directory == 'providers/medusa' && 'wearable_medusa' || 'wearable_payload' }}
+          PAYLOAD_SECRET: disposable-payload-ci-only-secret-000000
+          JWT_SECRET: disposable-build-only-jwt-0000000000
+          COOKIE_SECRET: disposable-build-only-cookie-00000000
+          REDIS_URL: redis://127.0.0.1:6379
+          STORE_CORS: http://localhost:3000
+          ADMIN_CORS: http://localhost:9000
+          AUTH_CORS: http://localhost:9000
+      - name: Retain candidate for integration review
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.directory }}/package.json
+            ${{ matrix.directory }}/package-lock.json
+          if-no-files-found: error

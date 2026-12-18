@@ -1,0 +1,103 @@
+name: wearable-private
+services:
+  redis:
+    image: redis:8.2
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?required}
+    command: ["sh","-ec","exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes: [redis-data:/data]
+    restart: unless-stopped
+    mem_limit: 256m
+    networks: [private]
+  medusa:
+    build:
+      context: ../..
+      dockerfile: deploy/private-host/Dockerfile.medusa
+    environment:
+      DATABASE_URL: ${MEDUSA_DATABASE_URL:?required}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?required}@redis:6379
+      JWT_SECRET: ${MEDUSA_JWT_SECRET:?required}
+      COOKIE_SECRET: ${MEDUSA_COOKIE_SECRET:?required}
+      MEDUSA_INTERNAL_READ_TOKEN: ${MEDUSA_INTERNAL_READ_TOKEN:?required}
+      STORE_CORS: http://127.0.0.1:3180
+      ADMIN_CORS: http://draft-admin.railway.internal:8080
+      AUTH_CORS: http://draft-admin.railway.internal:8080
+      PORT: "9000"
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=1400
+    depends_on: [redis]
+    restart: unless-stopped
+    mem_limit: 2g
+    networks:
+      private:
+        aliases: [medusa.railway.internal]
+  payload:
+    build:
+      context: ../..
+      dockerfile: deploy/private-host/Dockerfile.payload
+    environment:
+      DATABASE_URL: ${PAYLOAD_DATABASE_URL:?required}
+      PAYLOAD_SECRET: ${PAYLOAD_SECRET:?required}
+      NEXT_TELEMETRY_DISABLED: "1"
+      NODE_OPTIONS: --max-old-space-size=1800
+    restart: unless-stopped
+    mem_limit: 3g
+    networks:
+      private:
+        aliases: [payload.railway.internal]
+  admin:
+    build:
+      context: ../..
+      dockerfile: deploy/private-host/Dockerfile.admin
+    environment:
+      NODE_ENV: production
+      ADMIN_MODE: railway-private
+      RAILWAY_PRIVATE_DOMAIN: draft-admin.railway.internal
+      PORT: "8080"
+      DRAFT_STORAGE: postgres
+      DATABASE_URL: ${CATALOG_DATABASE_URL:?required}
+      PAYMENT_SETTINGS_SOURCE: ${PAYMENT_SETTINGS_SOURCE:-environment}
+      PAYMENT_SANDBOX_RUNTIME_KEY: ${PAYMENT_SANDBOX_RUNTIME_KEY:-}
+      PAYMENT_REFUND_STAFF: ${PAYMENT_REFUND_STAFF:-}
+      PAYMENT_EXPORT_ENABLED: ${PAYMENT_EXPORT_ENABLED:-false}
+      PAYMENT_VAULT_KEY: ${PAYMENT_VAULT_KEY:-}
+      ADMIN_CUSTOMERS_ENABLED: ${ADMIN_CUSTOMERS_ENABLED:-false}
+      ADMIN_ACCESS_TOKEN: ${ADMIN_ACCESS_TOKEN:?required}
+      CATALOG_WRITES_PAUSED: "true"
+      DRAFT_CATALOG_READ_ENABLED: "true"
+      MEDUSA_INTERNAL_URL: http://medusa.railway.internal:9000
+      MEDUSA_INTERNAL_READ_TOKEN: ${MEDUSA_INTERNAL_READ_TOKEN:?required}
+      PAYLOAD_INTERNAL_URL: http://payload.railway.internal:3001
+      PAYLOAD_READER_KEY: ${PAYLOAD_READER_KEY:?required}
+      MEDUSA_MONITOR_DATABASE_URL: ${MEDUSA_MONITOR_DATABASE_URL:?required}
+      PAYLOAD_MONITOR_DATABASE_URL: ${PAYLOAD_MONITOR_DATABASE_URL:?required}
+    depends_on: [medusa,payload]
+    ports: ["127.0.0.1:8080:8080"]
+    restart: unless-stopped
+    mem_limit: 512m
+    networks:
+      private:
+        aliases: [draft-admin.railway.internal]
+  storefront:
+    build:
+      context: ../..
+      dockerfile: deploy/private-host/Dockerfile.storefront
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      PAYMENT_SETTINGS_SOURCE: ${PAYMENT_SETTINGS_SOURCE:-environment}
+      PAYMENT_SANDBOX_RUNTIME_KEY: ${PAYMENT_SANDBOX_RUNTIME_KEY:-}
+      DRAFT_CATALOG_URL: http://draft-admin.railway.internal:8080/api/internal/catalog
+      PAYLOAD_INTERNAL_URL: http://payload.railway.internal:3001
+      PAYLOAD_READER_KEY: ${PAYLOAD_READER_KEY:?required}
+      STOREFRONT_BRAND_PROFILE: ${STOREFRONT_BRAND_PROFILE:-default}
+    depends_on: [admin]
+    ports: ["127.0.0.1:3180:3180"]
+    restart: unless-stopped
+    mem_limit: 768m
+    networks: [private]
+networks:
+  private:
+    driver: bridge
+volumes:
+  redis-data:

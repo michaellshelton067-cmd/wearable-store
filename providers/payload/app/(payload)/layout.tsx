@@ -1,5 +1,6 @@
 import config from '@payload-config'
 import '@payloadcms/next/css'
+import '../roger.css'
 import type {ServerFunctionClient} from 'payload'
 import {RootLayout,handleServerFunctions} from '@payloadcms/next/layouts'
 import type {ReactNode} from 'react'

@@ -1,1 +1,10 @@
-export default function Home(){return <main><h1>Private CMS staging</h1><p>Draft content only. Publication is disabled.</p><a href="/admin">Administration</a></main>}
+import {Logo,Dashboard} from '../../RogerBrand'
+
+export default function Home(){
+  return <main className="roger-home">
+    <Logo/>
+    <Dashboard home/>
+    <a href="/admin">Open CMS <span aria-hidden="true">→</span></a>
+    <p>Private drafts only. Publishing is disabled.</p>
+  </main>
+}

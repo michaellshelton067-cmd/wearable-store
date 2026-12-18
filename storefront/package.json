@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "test": "node --test tests/*.test.mjs",
+    "test:accessibility": "node scripts/accessibility.mjs",
     "start:private": "node scripts/start-private.mjs"
   },
   "engines": {
@@ -14,8 +15,13 @@
   },
   "dependencies": {
     "next": "^16.0.0",
+    "pg": "8.16.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright-core": "1.66.0"
+  }
 }

@@ -1,3 +1,15 @@
+import {publishedProduct} from './product-publication.mjs';
+import {productWorkspace} from './product-workspace.mjs';
+import {staffGuard} from './payment-staff.mjs';
+import {paymentOperations} from './payment-operations.mjs';
+import {manualOverview,saveManual} from './manual-methods.mjs';
+import {customerStore} from './admin-customers.mjs';
+import {refundAdmin} from './refund-admin.mjs';
+import {transactionAdmin} from './transaction-admin.mjs';
+import {providerReport} from './provider-report.mjs';
+import {sandboxReport} from './sandbox-payment-ledger.mjs';
+import {paymentAdmin} from './payment-admin.mjs';
+import {postgresMedia} from './product-media.mjs';
 import {readFile} from 'node:fs/promises';
 import {catalog} from './commerce.mjs';
 import {products,productPath,validGtin} from './catalog-intelligence.mjs';
@@ -8,7 +20,7 @@ function selectKeys(patch,allowed){
  if(Object.keys(patch).some(k=>k!=='revision'&&!allowed.includes(k)))throw Error('Unknown or immutable field');
  const keys=allowed.filter(k=>Object.hasOwn(patch,k));if(!keys.length)throw Error('No changes supplied');return keys;
 }
-async function transaction(pool,fn){
+export async function transaction(pool,fn){
  const client=await pool.connect();
  try{await client.query('BEGIN');const out=await fn(client);await client.query('COMMIT');return out;}
  catch(e){try{await client.query('ROLLBACK');}catch{ /* preserve original error */ }throw e;}
@@ -19,6 +31,9 @@ export async function initializeDraftSchema(pool){
  await transaction(pool,async c=>{
   await c.query('SELECT pg_advisory_xact_lock(784211001)');
   await c.query(ddl);
+  for(const file of ['product-identity','product-workspace'])
+   await c.query(await readFile(new URL('../db/'+file+'.sql',import.meta.url),'utf8'));
+  await c.query(await readFile(new URL('../db/payment-backoffice.sql',import.meta.url),'utf8'));
   for(const v of catalog)await c.query('INSERT INTO wearable_draft.variants(sku,finish,size,reference_price_cents) VALUES($1,$2,$3,$4) ON CONFLICT(sku) DO NOTHING',[v.sku,v.finish,v.size,v.unit_price_cents]);
   for(const p of products)await c.query('INSERT INTO wearable_draft.editorial(page_id) VALUES($1) ON CONFLICT(page_id) DO NOTHING',[p.id]);
  });
@@ -30,6 +45,13 @@ export function postgresDraftStores(pool){
   const keys=selectKeys(patch,variantKeys);
   for(const k of keys){const v=patch[k];if(v===null)continue;if(k==='gtin'){if(!validGtin(v))throw Error('Invalid GTIN checksum or length');}else if(k==='source_note'){if(typeof v!=='string'||v.length>500||!v.trim())throw Error('Source note must be 1–500 characters');}else if(!Number.isSafeInteger(v)||v<0||v>1000000000||(k==='retail_price_cents'&&v===0))throw Error('Invalid nonnegative integer quantity or cents');}
   try{return await transaction(pool,async c=>{
+   if(patch.gtin){
+    await c.query('SELECT pg_advisory_xact_lock(784211003)');
+    const duplicate=await c.query(`SELECT 1 FROM wearable_draft.variant_proposal_key k
+      JOIN wearable_draft.variant_identity i USING(variant_id) WHERE i.sku<>$1 AND k.gtin=$2
+      UNION ALL SELECT 1 FROM wearable_draft.variants WHERE sku<>$1 AND lpad(gtin,14,'0')=$2`,[sku,patch.gtin.padStart(14,'0')]);
+    if(duplicate.rowCount)throw Error('GTIN already assigned to another variant');
+   }
    const old=(await c.query('SELECT * FROM wearable_draft.variants WHERE sku=$1 FOR UPDATE',[sku])).rows[0];if(!old)throw Error('Unknown SKU');if(old.revision!==patch.revision)throw Error('Revision conflict; reload the record');
    const next={...old,...patch};if(variantKeys.some(k=>k!=='source_note'&&next[k]!==null)&&!next.source_note?.trim())throw Error('Record the source of supplied data');
    const now=new Date().toISOString(),values=keys.map(k=>patch[k]);
@@ -42,14 +64,26 @@ export function postgresDraftStores(pool){
  async function editorialUpdate(id,patch){
   if(!products.some(p=>p.id===id))throw Error('Unknown page');const keys=selectKeys(patch,Object.keys(editorialLimits));
   for(const k of keys)if(typeof patch[k]!=='string'||patch[k].length>editorialLimits[k])throw Error('Invalid '+k+' length');
-  const r=await pool.query(`UPDATE wearable_draft.editorial SET ${keys.map((k,i)=>k+'=$'+(i+1)).join(',')}, revision=revision+1, updated_at=$${keys.length+1} WHERE page_id=$${keys.length+2} AND revision=$${keys.length+3} RETURNING *`,[...keys.map(k=>patch[k].trim()),new Date().toISOString(),id,patch.revision]);
-  if(!r.rowCount)throw Error('Revision conflict; reload the record');return r.rows[0];
+  return transaction(pool,async client=>{
+   const before=(await client.query('SELECT * FROM wearable_draft.editorial WHERE page_id=$1 FOR UPDATE',[id])).rows[0];
+   if(!before||before.revision!==patch.revision)throw Error('Revision conflict; reload the record');
+   const now=new Date().toISOString();
+   const changed=keys.filter(k=>before[k]!==patch[k].trim());
+   const r=await client.query(`UPDATE wearable_draft.editorial SET ${keys.map((k,i)=>k+'=$'+(i+1)).join(',')}, revision=revision+1, updated_at=$${keys.length+1} WHERE page_id=$${keys.length+2} AND revision=$${keys.length+3} RETURNING *`,[...keys.map(k=>patch[k].trim()),now,id,patch.revision]);
+   await client.query('INSERT INTO wearable_draft.editorial_audit(page_id,revision,changed_fields,created_at) VALUES($1,$2,$3,$4)',
+    [id,r.rows[0].revision,JSON.stringify(changed),now]);
+   return r.rows[0];
+  });
  }
- return {db:{get,list,update,overview,audit:async()=> (await pool.query('SELECT * FROM wearable_draft.audit ORDER BY id DESC LIMIT 100')).rows},editorial:{list:editorialList,update:editorialUpdate}};
+ const audit=async()=> (await pool.query(`
+  SELECT 'editorial' AS kind,page_id,revision AS new_revision,changed_fields,created_at FROM wearable_draft.editorial_audit
+  UNION ALL SELECT 'media',page_id,revision,'["artwork"]',created_at FROM wearable_draft.product_media
+  ORDER BY created_at DESC,new_revision DESC LIMIT 100`)).rows;
+ return {db:{get,list,update,overview,audit:async()=> (await pool.query('SELECT * FROM wearable_draft.audit ORDER BY id DESC LIMIT 100')).rows},editorial:{media:postgresMedia(pool),audit,list:editorialList,update:editorialUpdate}};
 }
 export async function openPostgresDrafts(connectionString){
  if(typeof connectionString!=='string'||!/^postgres(?:ql)?:\/\//.test(connectionString))throw Error('A PostgreSQL connection URL is required');
  const {Pool}=await import('pg');const pool=new Pool({connectionString,max:5,connectionTimeoutMillis:5000,statement_timeout:10000,idleTimeoutMillis:30000});
  pool.on('error',()=>console.error('PostgreSQL idle connection error'));
- try{await initializeDraftSchema(pool);return {...postgresDraftStores(pool),ping:()=>pool.query('SELECT 1'),close:()=>pool.end()};}catch(e){await pool.end();throw e;}
+ try{await initializeDraftSchema(pool);return {...postgresDraftStores(pool),products:productWorkspace(pool,transaction),published:path=>publishedProduct(pool,path),guard:staffGuard(pool),operations:paymentOperations(pool,transaction),manual:{overview:()=>manualOverview(pool),save:input=>transaction(pool,c=>saveManual(c,input))},customers:customerStore(pool,transaction),payments:paymentAdmin(pool,transaction),sandboxReport:()=>sandboxReport(pool),providerReport:()=>providerReport(pool),refunds:refundAdmin(pool,transaction),transactions:transactionAdmin(pool),ping:()=>pool.query('SELECT 1'),close:()=>pool.end()};}catch(e){await pool.end();throw e;}
 }

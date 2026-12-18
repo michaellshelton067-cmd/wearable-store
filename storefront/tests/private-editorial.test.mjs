@@ -8,3 +8,15 @@ test('unavailable editorial falls back without implying connection',async()=>ass
 test('concurrent editorial requests share a load and expire deterministically',async()=>{let calls=0,clock=100;const read=createEditorialCache({load:async()=>new Map([['gold',++calls]]),now:()=>clock,ttlMs:15});const snapshots=await Promise.all(Array.from({length:20},()=>read()));assert.equal(calls,1);assert.ok(snapshots.every(s=>s.get('gold')===1));clock=114;assert.equal((await read()).get('gold'),1);clock=115;assert.equal((await read()).get('gold'),2);});
 test('expired data is not served on error and next call retries',async()=>{let calls=0,clock=0;const read=createEditorialCache({load:async()=>{calls++;if(calls===2)throw Error('offline');return new Map([['gold',calls]]);},now:()=>clock,ttlMs:10});assert.equal((await read()).get('gold'),1);clock=10;await assert.rejects(()=>read());assert.equal((await read()).get('gold'),3);});
 test('unconfigured editorial results are not cached',async()=>{let calls=0;const read=createEditorialCache({load:async()=>{calls++;return null;}});assert.equal(await read(),null);assert.equal(await read(),null);assert.equal(calls,2);});
+
+test('product artwork accepts only bounded schematic data',()=>{
+ const data=fixture();
+ const page=data.pages[0];
+ const artwork={view:'detail',alt:'Close-up',caption:'Detail',revision:2};
+ page.artwork={...artwork,internal:'hidden'};
+ assert.deepEqual(validateEditorial(data).get(page.id).artwork,artwork);
+ for(const invalid of [{view:'url'},{alt:' '},{caption:'a'.repeat(241)},{revision:0}]){
+  page.artwork={...artwork,...invalid};
+  assert.throws(()=>validateEditorial(data),/Invalid product media/);
+ }
+});

@@ -6,12 +6,19 @@ export function validateEditorial(data){
  for(const p of data.pages){
   if(!p||!ids.has(p.id)||pages.has(p.id)||!Number.isSafeInteger(p.revision)||p.revision<0)throw Error('Invalid page');
   if(!((p.title===null&&p.description===null)||(typeof p.title==='string'&&p.title.trim()&&p.title.length<=120&&typeof p.description==='string'&&p.description.trim()&&p.description.length<=320)))throw Error('Invalid editorial text');
-  pages.set(p.id,{title:p.title,description:p.description,revision:p.revision});
+  const image=p.artwork;
+  if(image!=null&&(!['angled','overhead','detail'].includes(image.view)||
+    typeof image.alt!=='string'||!image.alt.trim()||image.alt.length>160||
+    typeof image.caption!=='string'||image.caption.length>240||
+    !Number.isSafeInteger(image.revision)||image.revision<1))throw Error('Invalid product media');
+  const artwork=image?{view:image.view,alt:image.alt,caption:image.caption,revision:image.revision}:null;
+  const source=p.title===null?null:p.source==='payload'?'payload':'draft';
+  pages.set(p.id,{artwork,source,title:p.title,description:p.description,revision:p.revision});
  }
  return pages;
 }
 export async function getPrivateEditorial({env=process.env,fetchImpl=fetch}={}){
- if(!env.DRAFT_CATALOG_URL)return null;
+ if(env.PRODUCT_CATALOG_URL!==undefined||!env.DRAFT_CATALOG_URL)return null;
  if(env.RAILWAY_PUBLIC_DOMAIN||env.RAILWAY_TCP_PROXY_DOMAIN)throw Error('Private preview only');
  const u=new URL(env.DRAFT_CATALOG_URL);
  if(u.protocol!=='http:'||!/^([a-z0-9-]+\.)+railway\.internal$/.test(u.hostname)||!u.port||u.username||u.password||u.pathname!=='/api/internal/catalog'||u.search||u.hash)throw Error('Invalid private editorial endpoint');

@@ -1,7 +1,7 @@
 name: Verify provider runtimes
 on:
   push:
-    branches: ['dev/v15-provider-integration','dev/v16-provider-runtime','dev/v17-provider-release','dev/v26-medusa-lock-repair','dev/medusa-private-api','dev/medusa-inventory-runtime','dev/medusa-pricing-cart','dev/medusa-order-lifecycle','dev/medusa-fulfillment']
+    branches: ['dev/full-stack-integration','dev/v15-provider-integration','dev/v16-provider-runtime','dev/v17-provider-release','dev/v26-medusa-lock-repair','dev/medusa-private-api','dev/medusa-inventory-runtime','dev/medusa-pricing-cart','dev/medusa-order-lifecycle','dev/medusa-fulfillment']
   pull_request:
   workflow_dispatch:
 permissions:

@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {shippoSandbox} from '../src/shippo-sandbox.mjs';
+const token='shippo_test_fixture',rateId='a'.repeat(32),shipment={origin:{country:'US'},destination:{country:'US'},parcels:[{length:'5'}]};
+const adapter=(data,check=()=>{})=>shippoSandbox({token,clock:()=>1000,fetchImpl:async(url,options)=>{check(url,options);return {ok:true,json:async()=>data};}});
+test('live tokens rejected',()=>assert.throws(()=>shippoSandbox({token:'shippo_live_fixture'})));
+test('rates convert decimal amounts exactly',async()=>{const result=await adapter({test:true,rates:[{currency:'USD',amount:'7.05',object_id:rateId,provider:'USPS',estimated_days:3}]}).rates(shipment);assert.equal(result[0].amountCents,705);assert.equal(result[0].expiresAt,301000);});
+test('non-test shipments rejected',async()=>await assert.rejects(()=>adapter({test:false,rates:[]}).rates(shipment)));
+test('sandbox label generation',async()=>{const result=await adapter({test:true,status:'SUCCESS',object_id:'fixture',tracking_number:'TEST'},(url,options)=>{assert.ok(url.endsWith('/transactions/'));assert.equal(JSON.parse(options.body).rate,rateId);}).label({rateId});assert.equal(result.trackingNumber,'TEST');});
+test('tracking lookup uses GET',async()=>{await adapter({tracking_status:{status:'TRANSIT'}},(url,options)=>{assert.ok(url.endsWith('/tracks/usps/TEST'));assert.equal(options.method,'GET');}).track({carrier:'usps',trackingNumber:'TEST'});});
