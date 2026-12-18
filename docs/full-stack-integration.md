@@ -1,0 +1,3 @@
+# Connected stack integration
+
+One CI job runs Medusa, Payload, central admin and Next.js against three disposable PostgreSQL databases and Redis. Local aliases simulate private service DNS; no live services or credentials are used. Verify real provider HTTP, reader-only CMS access, live CMS comparison, reviewed editorial propagation, revisioned draft price update and fresh storefront quote. Checkout remains disabled. This adds an actual Payload snapshot read to the admin CMS comparison, but not write synchronization. Persistent live provider runtime hosting remains a separate constraint; Railway trial is not permanent zero-cost infrastructure.

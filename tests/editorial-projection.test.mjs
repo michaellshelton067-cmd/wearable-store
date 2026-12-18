@@ -1,0 +1,20 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {products} from '../src/catalog-intelligence.mjs';import {projectEditorial} from '../src/editorial-projection.mjs';
+const rows=()=>products.map(p=>({page_id:p.id,revision:0,title:'',description:'',review_note:'',keyword:'private'}));
+test('unreviewed content is omitted and internal fields are excluded',()=>{const r=rows();r[0].title='Draft';r[0].description='Draft description';const out=projectEditorial(r);assert.equal(out.pages[0].title,null);assert.equal(out.indexing_enabled,false);assert.ok(!JSON.stringify(out).includes('private"'));});
+test('reviewed text and revision are projected without internal notes',()=>{const r=rows();Object.assign(r[0],{title:'Reviewed title',description:'Reviewed description',review_note:'internal review note',revision:2});const out=projectEditorial(r);assert.equal(out.pages[0].title,'Reviewed title');assert.equal(out.pages[0].revision,2);assert.ok(!JSON.stringify(out).includes('internal review note'));});
+test('incomplete source fails',()=>assert.throws(()=>projectEditorial(rows().slice(1))));
+test('reviewed CMS content joins the matching finish and never carries internal fields',()=>{
+ const source=rows();
+ const cms={pageId:'gold',title:'CMS gold',description:'CMS description',reviewNote:'internal note',keyword:'secret'};
+ const page=entry=>projectEditorial(source,[],[entry]).pages.find(p=>p.id==='gold');
+ assert.equal(page({...cms,reviewNote:'  '}).title,null);
+ assert.equal(page(cms).title,'CMS gold');
+ assert.equal(page(cms).source,'payload');
+ assert.ok(!JSON.stringify(page(cms)).includes('internal note'));
+ assert.equal(page(cms).keyword,undefined);
+ const local=source.find(p=>p.page_id==='gold');
+ Object.assign(local,{title:'Local',description:'Description',review_note:'reviewed'});
+ assert.equal(page(cms).title,'Local');
+ assert.equal(page(cms).source,'draft');
+ assert.equal(page({...cms,title:local.title,description:local.description}).source,'payload');
+});

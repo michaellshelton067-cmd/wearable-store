@@ -1,0 +1,28 @@
+name: Verify Next.js storefront
+on:
+  push:
+    branches: ['dev/v12-storefront', 'dev/v13-commerce', 'dev/v14-private-storefront', 'dev/storefront-editorial-preview', 'dev/storefront-performance']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: storefront
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:accessibility
+      - name: Production HTTP smoke test and timing
+        run: node scripts/smoke-production.mjs

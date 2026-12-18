@@ -1,1 +1,297 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Commerce workspace</title><link rel="stylesheet" href="/admin.css"><script type="module" src="/admin.js"></script></head><body><aside><strong>Commerce workspace</strong><small>LOCAL DEVELOPMENT</small><nav><a href="#workspace-health">Workspace health</a><a href="#editorial">SEO editorial</a><a href="#catalog">Catalog & inventory</a><a href="#editor">Variant editor</a><a href="#margin">Contribution margin</a><a href="#audit">Change history</a></nav></aside><main><header><div><small>OPERATIONS / CATALOG</small><h1>Catalog control center</h1><p>Manage draft product records. No live checkout or publishing.</p></div><span class="pill">Private workspace</span></header><section id="login"><h2>Connect local session</h2><label>Session token <input id="token" type="password" autocomplete="off"></label><button id="connect">Connect</button><p id="connection" role="status"></p></section><div id="workspace" hidden><div class="stats" id="stats"></div><section id="workspace-health"><h2>Workspace readiness</h2><p id="health-summary"></p><div id="integration-status"></div><p>Field completeness does not verify commercial rights, inventory or external approval.</p></section><section id="editorial"><h2>SEO editorial workspace</h2><p>Private draft metadata and review notes. Changes do not publish to the storefront or search engines.</p><form id="seo-form"><div class="fields"><label>Product page<select id="seo-page"></select></label><label>Target keyword<input name="keyword" maxlength="120"></label><label class="wide">Page title<input name="title" maxlength="120"></label><label class="wide">Meta description<textarea name="description" maxlength="320" rows="3"></textarea></label><label class="wide">Review notes<textarea name="review_note" maxlength="1000" rows="3"></textarea></label></div><button>Save editorial draft</button></form><p id="seo-status" role="status"></p></section><section id="catalog"><h2>Product variants</h2><div class="controls"><input id="search" placeholder="Search SKU, finish or size"><select id="finish"><option value="">All finishes</option></select><button id="reload">Refresh</button></div><div class="scroll"><table><thead><tr><th>SKU</th><th>Finish</th><th>Size</th><th>Stock</th><th>Retail</th><th>GTIN</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section><section id="editor"><h2>Variant editor</h2><p id="selection">Select a variant from the catalog.</p><form id="edit"><fieldset disabled><div class="fields"><label>Manufacturer GTIN<input name="gtin" inputmode="numeric"></label><label>Stock quantity<input name="stock_quantity" type="number" min="0" step="1"></label><label>Retail price (USD)<input name="retail_price_cents" type="number" min="0.01" step="0.01"></label><label>Supplier cost (USD)<input name="supplier_cost_cents" type="number" min="0" step="0.01"></label><label class="wide">Source / evidence reference<input name="source_note" maxlength="500"></label></div><button>Save draft</button></fieldset></form><p id="editstatus" role="status"></p></section><section id="margin"><h2>Contribution margin</h2><p>Enter actual per-order costs in USD; no default values are assumed.</p><form id="calc"><div class="fields" id="calcfields"></div><button>Calculate</button></form><p id="result" role="status"></p></section><section id="audit"><h2>Recent changes</h2><div id="events"></div></section></div></main></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Catalog control center · rogercms</title>
+<link rel="stylesheet" href="/admin.css">
+<script type="module" src="/admin.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <button id="menu" type="button" aria-label="Navigation" aria-expanded="false" aria-controls="sidebar" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+  <div class="wordmark"><svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true">
+<defs><linearGradient id="roger-ink" x1="0%" y1="0%" x2="100%" y2="85%">
+<stop stop-color="#6d32e7"/><stop offset=".44" stop-color="#da11c7"/><stop offset=".72" stop-color="#f63665"/><stop offset="1" stop-color="#ff8817"/>
+</linearGradient></defs>
+<path fill="url(#roger-ink)" fill-rule="evenodd" d="M3 33V4Q3 2 5 2H20A11 11 0 0 1 24 23L33 34H22L11 19V33ZM11 10V16H20A3 3 0 0 0 20 10Z"/>
+</svg>rogercms</div>
+  <span class="private"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 15v2"/></svg>Private workspace</span>
+</header>
+<aside id="sidebar" hidden>
+  <nav aria-label="Administration"><div class="nav-group"><span>Workspace</span>
+<a href="/admin" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Overview</a>
+<a href="/admin/products" id="products-link"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5"/></svg>Products</a>
+<a href="/admin/orders" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16l1 14H3z M8 9V6a4 4 0 0 1 8 0v3"/></svg>Orders</a>
+<a href="/admin/customers" id="customer-link" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12.5 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 4a4 4 0 0 1 0 7 M17 14q5 1 5 7"/></svg>Customers</a>
+<a href="/admin/payments" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2z M2 9h20 M6 15h4"/></svg>Payments</a>
+</div>
+<div class="nav-group"><span>Content</span>
+<a href="/admin/media" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2z M3 17l5-5 4 4 5-6 4 5 M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></svg>Product media</a>
+<a href="/admin/editorial" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l5 5 M3 21l5-1L21 7q1-1 0-2l-2-2q-1-1-2 0L4 16z"/></svg>SEO editorial</a>
+<a href="/admin/seo" id="discover-link"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0 M16 16l5 5"/></svg>Discoverability</a>
+<a href="/admin/seo/readiness" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9q2 0 4 1 M8 11l4 4 9-10"/></svg>SEO readiness</a>
+</div>
+<div class="nav-group"><span>Catalog</span>
+<a href="/admin/variants" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5"/></svg>Variants</a>
+<a href="/admin/variants/edit" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h2 M4 12h2 M4 19h2 M11 5h10 M11 12h10 M11 19h10"/></svg>Variant editor</a>
+<a href="/admin/inventory" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16v14H4z M2 3h20v4H2z M10 12h4"/></svg>Inventory</a>
+<a href="/admin/margins" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V4 M4 20h17 M9 15v-4 M14 15V5 M19 15V8"/></svg>Margins</a>
+</div>
+<div class="nav-group"><span>System</span>
+<a href="/admin/history" ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 1 6 M3 5v6h6 M12 7v5l4 2"/></svg>Change history</a>
+</div>
+</nav>
+  <div class="site-name">Rogercms.com<small class="local-port"></small></div>
+</aside>
+<main>
+<div id="login">
+ <div class="sign-in">
+  <div class="eyebrow">Rogercms.com</div>
+  <h1>Admin <span>sign in</span></h1>
+  <p>Use your session token to open the store dashboard.</p>
+  <label for="token">Session token</label>
+  <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Enter your session token">
+  <button id="connect" type="button">Connect <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17 M14 6l6 6-6 6"/></svg></button>
+  <p id="connection" role="status"></p>
+  <small class="local-port"></small>
+ </div>
+ <div class="art" aria-hidden="true"></div>
+</div>
+<div id="workspace" hidden>
+ <div id="workspace-tools">
+  <div class="search-tool">
+   <label for="quick-find" class="sr-only">Find a section or SKU</label>
+   <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0 M16 16l5 5"/></svg><input id="quick-find" type="search" autocomplete="off" placeholder="Search sections or SKUs" aria-keyshortcuts="Control+k Meta+k">
+   <kbd>Ctrl K</kbd>
+   <div id="quick-results"></div>
+  </div>
+  <span id="session-role" role="status"></span>
+  <button id="disconnect" type="button" aria-label="Disconnect session" title="Disconnect session"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H5Q3 3 3 5v14q0 2 2 2h4 M10 12h11 M16 7l5 5-5 5"/></svg></button>
+ </div>
+ <header class="overview">
+   <div><h1 id="screen-title" tabindex="-1"></h1><p id="screen-description"></p></div>
+   <div class="art" aria-hidden="true"></div>
+   <div id="screen-actions"></div>
+ </header>
+ <div id="staff-home"><label id="staff-field" hidden>Product staff credential<input id="product-staff" type="password" autocomplete="off" placeholder="Enter your product credential"></label></div>
+ <p role="status" id="screen-error"></p>
+ <div id="page-slot"></div>
+</div></main>
+<!-- Inactive screens are inert, outside the workspace, even before JS loads. -->
+<template id="admin-screens">
+<section id="product-editor" class="content-grid">
+ <div class="page-actions" id="editor-actions"></div>
+ <div id="product-edit" class="surface"></div>
+ <div class="tools">
+  <div class="surface" data-staff><h2>Product tools</h2></div>
+  <div id="editor-extra"></div>
+ </div>
+</section>
+<section id="discoverability" class="content-grid">
+ <div class="page-actions" id="discovery-actions"></div>
+ <div class="surface" id="discovery-results"><h2>Product checks</h2></div>
+ <div class="tools"><div class="surface" data-staff><h2>Search tools</h2></div>
+  <div class="surface" id="discovery-filters"><h2>Filters</h2></div>
+ </div>
+</section>
+<section id="products" class="content-grid">
+ <div class="page-actions">
+  <button class="secondary" id="product-import" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3M7 8l5-5 5 5M4 15v5h16v-5"/></svg>Import / export</button>
+  <button id="product-new" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New product</button>
+ </div>
+ <div class="surface">
+ <h2>Product list</h2>
+ <form id="product-query">
+  <div class="controls">
+  <label>Search catalog<input name="q" type="search" placeholder="Title, ID, SKU, barcode or vendor" maxlength="160"></label>
+  <label>Status<select name="status"><option value="">All</option><option>draft</option><option>archived</option></select></label>
+  <button>Search products</button>
+  </div>
+  <details id="product-filters"><summary>More filters</summary><div class="fields">
+  <label>Category<input name="category"></label>
+  <label>Collection<input name="collection"></label><label>Brand<input name="brand"></label>
+  <label>Authorized search data (last 7 days)<select name="performance"><option value="">All products</option><option value="loss">Clicks declined across comparable periods</option><option value="observed">Has URL Inspection result</option><option value="ctr">Filter by impressions and CTR</option></select></label>
+  <label>Minimum impressions<input name="impressions" type="number" min="0"></label>
+  <label>CTR below (%)<input name="ctr" type="number" min="0" max="100" step="0.0001"></label>
+  <label>Readiness<select name="seo"><option value="">All</option><option>ready</option><option>blocked</option><option>unchecked</option><option>orphan</option><option>schema</option><option>stale</option></select></label>
+  <label>Stock confidence<select name="stock"><option value="">All</option><option>unknown</option><option>verified</option></select></label>
+  <label>Missing<select name="missing"><option value="">Any</option><option value="metadata">SEO fields</option><option>identifier</option></select></label>
+  <label>Min cents<input type="number" min="0" name="min"></label>
+  <label>Max cents<input type="number" min="0" name="max"></label>
+  </div></details>
+ </form>
+
+ <div class="payment-scroll" tabindex="0"><table><thead><tr><th>Product</th><th>Status</th><th>Variants</th><th>Draft or reference USD</th><th>Stock</th><th>SEO issues</th></tr></thead><tbody id="product-rows"></tbody></table></div>
+ <div class="pagination">
+  <p role="status" id="product-summary"></p>
+  <button id="product-previous">Previous</button><button id="product-next">Next</button>
+ </div>
+ </div>
+ <div class="tools">
+  <div class="surface" data-staff><h2>Staff access</h2></div>
+  <div class="surface" id="catalog-tools"><h2>Product tools</h2></div>
+ </div>
+</section>
+<section id="customers">
+ <div class="page-actions"><button id="customer-add"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add customer</button></div>
+ <p>Private manual profiles. Saving a profile creates no login and grants no marketing consent.</p>
+ <p id="customer-status" role="status"></p>
+ <div id="customer-list">
+  <form class="controls" id="customer-search">
+   <label>Search name, email or phone<input name="query" type="search" maxlength="120"></label>
+   <label>Tag<input name="tag" maxlength="40"></label>
+   <label>Order<select name="sort"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name</option></select></label>
+   <button>Search customers</button><button type="reset">Reset</button>
+  </form>
+  <div class="scroll" tabindex="0"><table><thead><tr><th>Profile</th><th>Email</th><th>Phone</th><th>Tags</th><th>Created</th></tr></thead><tbody id="customer-rows"></tbody></table></div>
+  <div class="controls"><button id="customer-prev">Previous</button><button id="customer-next">Next</button></div>
+ </div>
+ <form id="customer-form" hidden autocomplete="off">
+  <h3 id="customer-title"></h3>
+  <div class="fields">
+   <label>Name<input name="name" maxlength="120"></label>
+   <label>Email<input type="email" name="email" maxlength="254"></label>
+   <label>International phone<input name="phone" type="tel" maxlength="32"></label>
+   <label>Tags, separated by commas<input name="tags" maxlength="820"></label>
+   <label class="wide">Internal note (editors only)<textarea name="note" rows="4" maxlength="2000"></textarea></label>
+  </div>
+  <button id="customer-save">Save profile</button> <button type="button" id="customer-cancel">Back to customers</button>
+  <div id="customer-history"></div>
+ </form>
+</section>
+<div id="overview">
+ <div class="page-actions"><a class="secondary" href="/admin/orders">View orders</a><a href="/admin/products">Open products</a></div>
+<div class="stats" id="stats"></div>
+<div id="workspace-health">
+ <section class="progress-panel">
+  <h2>Catalog readiness</h2>
+  <p>Draft records with all required fields.</p>
+  <div id="health-summary"></div>
+  <a class="open-link" href="/admin/variants">Review variants <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17 M14 6l6 6-6 6"/></svg></a>
+ </section>
+ <section class="connections-panel">
+  <h2>Integrations</h2>
+  <div id="integration-status"></div>
+ </section>
+</div>
+</div>
+<section id="media" class="content-grid">
+ <div class="page-actions"><button class="secondary" type="button" id="media-reload"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Reload revisions</button></div>
+ <div class="surface">
+  <h2>Media details</h2>
+  <label>Finish<select id="media-page"></select></label>
+  <form id="media-form"><fieldset disabled id="media-fields">
+   <div class="fields">
+    <label>Revision<select id="media-history"></select></label>
+    <label>Schematic view<select id="media-view"></select></label>
+    <label class="wide">Image description<input id="media-alt" required maxlength="160"></label>
+    <label class="wide">Caption (optional)<textarea id="media-caption" maxlength="240" rows="3"></textarea></label>
+   </div>
+   <button>Save product media</button>
+  </fieldset></form>
+ </div>
+ <div class="tools">
+  <div class="surface" data-staff><h2>Staff access</h2></div>
+  <div class="surface"><h2>Revision history</h2><p id="media-status" role="status"></p>
+   <p>To restore an earlier view, select its revision and save it as a new one.</p>
+  </div>
+ </div>
+</section>
+<section id="editorial" class="content-grid">
+ <div class="page-actions">
+  <button id="cms-compare" class="secondary" type="button">Compare with CMS</button>
+  <button id="seo-save" form="seo-form"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>Save editorial draft</button>
+ </div>
+ <div class="surface">
+  <h2>Page metadata</h2>
+  <form id="seo-form"><div class="fields">
+   <label>Product page<select id="seo-page"></select></label>
+   <label>Target keyword<input name="keyword" maxlength="120"></label>
+   <label class="wide">Page title<input name="title" maxlength="120"></label>
+   <label class="wide">Meta description<textarea name="description" maxlength="320" rows="4"></textarea></label>
+   <label class="wide">Review notes<textarea name="review_note" maxlength="1000" rows="4"></textarea></label>
+  </div></form>
+  <p id="seo-status" role="status"></p>
+ </div>
+ <div class="tools">
+  <div class="surface" data-staff><h2>Staff access</h2></div>
+  <div class="surface"><h2>Search preview</h2>
+   <div class="snippet"><small id="seo-path"></small><strong id="seo-heading"></strong><p id="seo-copy"></p></div>
+   <p id="seo-length"></p>
+  </div>
+  <div class="surface"><h2>CMS comparison</h2><p id="cms-compare-status" role="status">Compare drafts against the connected CMS without publishing changes.</p></div>
+ </div>
+</section>
+<section id="seo-readiness" class="content-grid">
+ <div class="page-actions"><button id="seo-refresh" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Run readiness check</button></div>
+ <div class="surface">
+  <h2>Variant checks</h2>
+  <p id="seo-check-status" role="status"></p><div class="stats" id="seo-check-stats"></div>
+  <div class="scroll" tabindex="0"><table><thead><tr><th>SKU</th><th>Missing local fields</th><th>Merchant eligibility</th></tr></thead><tbody id="seo-check-rows"></tbody></table></div>
+ </div>
+ <div class="tools">
+  <div class="surface"><h2>Structured data</h2><p>Preview the draft without indexing or submitting it.</p>
+   <button id="schema-preview" type="button">View structured data</button><pre id="schema-output" hidden></pre>
+  </div>
+  <div class="surface"><h2>Blockers</h2><div id="seo-blockers"></div></div>
+ </div>
+</section>
+<section id="payments">
+<nav id="payment-pages" aria-label="Payment pages">
+ <a href="/admin/payments">Gateways</a>
+ <a href="/admin/payments/transactions">Transactions</a>
+ <a href="/admin/payments/ledger">Ledger</a>
+</nav>
+<details id="payment-operations" hidden><summary>Payment operations</summary></details>
+<div id="payment-settings">
+<div id="gateway-nav" class="controls"></div><div id="gateway-setup"></div>
+<p>Live payments are disabled. Stripe verifies an account. PayPal verifies app access only.</p>
+<p><a href="https://dashboard.stripe.com/test/dashboard" target="_blank" rel="noopener noreferrer">Stripe test dashboard</a> &middot;
+<a href="https://developer.paypal.com/dashboard/applications/sandbox" target="_blank" rel="noopener noreferrer">PayPal sandbox dashboard</a></p>
+<button type="button" id="payment-refresh">Refresh connections</button>
+<p id="payment-status" role="status"></p><div id="connections"></div>
+<div id="gateway-options"></div><div id="gateway-versions"></div><div id="manual-settings"></div>
+<h3>Connection history</h3><div id="payment-history"></div>
+</div>
+<div id="payment-transactions" hidden>
+<h3 id="transaction-heading">Provider test transactions</h3>
+<form class="controls" id="transaction-search">
+ <label>Payment ID<input name="query" type="search" maxlength="128" autocomplete="off"></label>
+ <label>Gateway<select name="provider"><option value="">All gateways</option><option value="stripe">Stripe</option><option value="paypal">PayPal</option></select></label>
+ <label>Payment state<select name="state"><option value="">Any state</option><option>quoted</option><option>pending</option><option>authorized</option><option>canceled</option><option>paid</option><option>refunding</option><option>refunded</option></select></label>
+ <button id="transactions-refresh">Search transactions</button>
+</form>
+<p>Editors can also search by exact gateway reference. The list shows the last recorded payment state.</p>
+<div class="controls"><button id="tx-prev" disabled>Previous</button><button id="tx-next" disabled>Next</button><button id="tx-export" hidden>Export page CSV</button></div>
+<div id="tx-detail" hidden></div>
+<p id="transactions-status" role="status"></p>
+<div class="scroll" tabindex="0"><table><thead><tr><th>Updated</th><th>Payment ID</th><th>Provider</th><th>State</th><th>USD</th></tr></thead><tbody id="transactions"></tbody></table></div>
+</div>
+<div id="payment-ledger" hidden>
+<h3>Local sandbox ledger</h3>
+<p>Internal test transactions only. Reconciliation compares account balances with recorded captures and refunds.</p>
+<button type="button" id="ledger-refresh">Reconcile ledger</button>
+<p role="status" id="ledger-status"></p>
+<div class="scroll" tabindex="0"><table><thead><tr><th>Time</th><th>Order</th><th>Operation</th><th>USD</th></tr></thead><tbody id="ledger-rows"></tbody></table></div>
+</div>
+</section>
+<section id="orders"><p>Read-only Medusa database status. Shipment actions require a connected private commerce runtime.</p><div class="page-actions"><button id="orders-refresh" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Refresh orders</button></div><p id="orders-status" role="status"></p><div class="stats" id="order-stats"></div><div class="scroll" tabindex="0"><table><thead><tr><th>Order</th><th>Status</th><th>Created</th><th>Fulfillments</th><th>Shipped</th><th>Delivered</th></tr></thead><tbody id="order-rows"></tbody></table></div></section>
+<section id="inventory">
+<p>Compare draft counts with on-hand stock across Medusa locations. Available stock excludes reservations. This check does not change inventory.</p>
+<div class="page-actions"><button type="button" id="inventory-refresh">Compare inventory</button></div>
+<p role="status" id="inventory-status"></p>
+<div class="scroll" tabindex="0"><table><thead><tr><th>SKU</th><th>Draft</th><th>Locations</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Result</th></tr></thead><tbody id="inventory-rows"></tbody></table></div>
+</section>
+<section id="catalog"><div class="page-actions"><button id="reload"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Refresh</button></div><div class="controls"><input aria-label="Search variants" id="search" placeholder="Search SKU, finish or size"><select aria-label="Filter by finish" id="finish"><option value="">All finishes</option></select></div><div class="scroll" tabindex="0"><table><thead><tr><th>SKU</th><th>Finish</th><th>Size</th><th>Stock</th><th>Retail</th><th>GTIN</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section id="editor" class="content-grid">
+ <div class="page-actions"><a class="secondary" href="/admin/variants">Choose a variant</a></div>
+ <div class="surface"><h2>Variant details</h2><p id="selection">Select a variant from the catalog.</p><form id="edit"><fieldset disabled><div class="fields"><label>Manufacturer GTIN<input name="gtin" inputmode="numeric"></label><label>Stock quantity<input name="stock_quantity" type="number" min="0" step="1"></label><label>Retail price (USD)<input name="retail_price_cents" type="number" min="0.01" step="0.01"></label><label>Supplier cost (USD)<input name="supplier_cost_cents" type="number" min="0" step="0.01"></label><label class="wide">Source / evidence reference<input name="source_note" maxlength="500"></label></div><button>Save draft</button></fieldset></form><p id="editstatus" role="status"></p></div>
+ <div class="tools"><div class="surface" data-staff><h2>Staff access</h2></div>
+ <div class="surface"><h2>Inventory tools</h2><a href="/admin/inventory">Compare stock</a><a href="/admin/margins">Calculate margin</a></div></div>
+</section>
+<section id="margin" class="content-grid"><div class="surface"><h2>Order costs</h2><p>Enter actual per-order costs in USD; no default values are assumed.</p><form id="calc"><div class="fields" id="calcfields"></div><button>Calculate</button></form></div><div class="surface"><h2>Contribution</h2><p id="result" role="status">Enter the price and costs to see your margin and break-even figures.</p></div></section>
+<section id="audit"><div id="events"></div></section>
+</template>
+</body></html>

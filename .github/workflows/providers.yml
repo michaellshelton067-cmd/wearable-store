@@ -1,0 +1,164 @@
+name: Verify provider runtimes
+on:
+  push:
+    branches: ['dev/full-stack-integration','dev/v15-provider-integration','dev/v16-provider-runtime','dev/v17-provider-release','dev/v26-medusa-lock-repair','dev/medusa-private-api','dev/medusa-inventory-runtime','dev/medusa-pricing-cart','dev/medusa-order-lifecycle','dev/medusa-fulfillment']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  medusa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: providers/medusa
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: wearable_medusa
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:8.2
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://ci:disposable_ci_only@127.0.0.1:5432/wearable_medusa
+      REDIS_URL: redis://127.0.0.1:6379
+      JWT_SECRET: disposable-build-only-jwt-0000000000
+      COOKIE_SECRET: disposable-build-only-cookie-00000000
+      STORE_CORS: http://localhost:3000
+      ADMIN_CORS: http://localhost:9000
+      AUTH_CORS: http://localhost:9000
+      ALLOW_DRAFT_SEED: 'true'
+      MEDUSA_INTERNAL_READ_TOKEN: disposable-ci-read-only-token-0000000000000
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm run migrate
+      - run: npm run seed:drafts
+      - run: npm run seed:drafts
+      - name: Verify native inventory lifecycle in disposable CI
+        env:
+          INVENTORY_CI_TEST: 'true'
+          CI: 'true'
+          TS_NODE_TRANSPILE_ONLY: 'true'
+        run: npx --no-install medusa exec ./src/scripts/test-inventory-ci.ts
+      - name: Verify compiled server health
+        run: |
+          ln -s "$(pwd)/node_modules" .medusa/server/node_modules
+          cd .medusa/server
+          NODE_ENV=production npm start > /tmp/medusa-ci.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:9000/health; then
+              code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/internal/catalog)
+              test "$code" = 401
+              curl -fsS -H "Authorization: Bearer $MEDUSA_INTERNAL_READ_TOKEN" http://127.0.0.1:9000/internal/catalog | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const d=JSON.parse(s);if(d.matched_variants!==48||d.product_groups!==6||d.duplicate_variants!==0||d.unexpected_variants!==0||d.checkout_available!==false)process.exit(1)})'
+              exit 0
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          tail -n 100 /tmp/medusa-ci.log
+          exit 1
+      - name: Verify native pricing and cart in disposable CI
+        env:
+          COMMERCE_CI_TEST: 'true'
+          CI: 'true'
+          TS_NODE_TRANSPILE_ONLY: 'true'
+        run: npx --no-install medusa exec ./src/scripts/test-commerce-ci.ts
+      - name: Verify native order lifecycle and inventory release
+        env:
+          ORDER_CI_TEST: 'true'
+          CI: 'true'
+          TS_NODE_TRANSPILE_ONLY: 'true'
+        run: npx --no-install medusa exec ./src/scripts/test-orders-ci.ts
+      - name: Verify native split fulfillment and shipment lifecycle
+        env:
+          FULFILLMENT_CI_TEST: 'true'
+          CI: 'true'
+          TS_NODE_TRANSPILE_ONLY: 'true'
+        run: npx --no-install medusa exec ./src/scripts/test-fulfillment-ci.ts
+      - name: Verify exact draft product reconciliation
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT CASE WHEN count(*)=48 AND count(DISTINCT v.sku)=48 AND count(DISTINCT p.id)=6 THEN 1 ELSE 0 END FROM product_variant v JOIN product p ON p.id=v.product_id WHERE p.status='draft' AND p.handle LIKE 'draft-or5-%' AND p.deleted_at IS NULL AND v.deleted_at IS NULL" | grep -x 1
+      - name: Retain tested Medusa dependency lockfile
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: medusa-v26-tested-lock
+          path: providers/medusa/package-lock.json
+          if-no-files-found: error
+          retention-days: 14
+  payload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: providers/payload
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: wearable_payload
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://ci:disposable_ci_only@127.0.0.1:5432/wearable_payload
+      PAYLOAD_SECRET: disposable-payload-ci-only-secret-000000
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run migrate
+      - run: npm run check:config
+      - run: npm run build
+      - name: Verify CMS and anonymous access denial
+        run: |
+          npm start -- --hostname 127.0.0.1 --port 3000 > /tmp/payload-ci.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/api/healthz; then
+              code=$(curl --silent --output /tmp/payload-response.json --write-out '%{http_code}' http://127.0.0.1:3000/api/seo-pages)
+              case "$code" in 401|403) exit 0;; *) echo "Unexpected anonymous status: $code"; exit 1;; esac
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          tail -n 100 /tmp/payload-ci.log
+          exit 1
+      - name: Retain tested Payload schema and lockfile
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: payload-reviewed-candidate
+          path: |
+            providers/payload/package-lock.json
+            providers/payload/migrations/
+            providers/payload/src/migrations/
+            providers/payload/app/(payload)/admin/importMap.js
+          if-no-files-found: error
+          retention-days: 14

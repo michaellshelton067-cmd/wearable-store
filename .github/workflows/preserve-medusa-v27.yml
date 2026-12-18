@@ -1,0 +1,37 @@
+name: Preserve verified Medusa release lock
+on:
+  push:
+    branches: ['dev/v27-medusa-release']
+    paths: ['.github/workflows/preserve-medusa-v27.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: dev/v27-medusa-release
+      - name: Verify and preserve exact successful lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api repos/michaellshelton067-cmd/wearable-store/actions/artifacts/16716149931/zip > /tmp/medusa.zip
+          python3 - <<'PY'
+          import zipfile, hashlib, pathlib
+          with zipfile.ZipFile('/tmp/medusa.zip') as z:
+              assert z.namelist() == ['package-lock.json']
+              data = z.read('package-lock.json')
+              assert hashlib.sha256(data).hexdigest() == '11d579d1e4bc2ea06d2a56844e60e664c49d93152892dae7a1a3dd478fa17b23'
+              pathlib.Path('providers/medusa/package-lock.json').write_bytes(data)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --force providers/medusa/package-lock.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Preserve Medusa lockfile verified by V26 runtime tests'
+          git rev-parse HEAD
+          git push origin HEAD:refs/heads/dev/v27-medusa-release

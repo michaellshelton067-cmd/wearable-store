@@ -1,0 +1,3 @@
+# Connectivity correction
+
+Prior deployment reached the verified Neon checkpoint and passed npm ci, but stopped at the connectivity gate before reporting a verified TLS connection. Neon proxy termination means pg_stat_ssl is not a reliable assertion of client-side TLS. Preserve sslmode=verify-full and require the node-postgres TLS socket to be encrypted and certificate-authorized. Log separate PostgreSQL, Redis module loading and Redis PING stages with allowlisted error classifications. Do not infer that the original migration timeout is solved. Reuse the current private service and verified database checkpoint; no paid additions.

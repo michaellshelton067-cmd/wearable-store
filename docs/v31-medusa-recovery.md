@@ -1,0 +1,3 @@
+# V31 guarded recovery
+
+The live schema ledger matches all 189 unique migration names extracted from successful V26 CI job 151394507325. Product and variant tables are empty. The prior process timed out before script_migrations existed. The recovery flag is limited to Medusa and checks exact ledger equality, empty product tables, dedicated database, TLS and advisory lock before running the normal Medusa migration and draft seed. It uses a larger bounded migration timeout and checks all exact SKU/handle pairs afterward. No destructive SQL or manual ledger edits. The original empty-database requirement remains for ordinary initialization.
