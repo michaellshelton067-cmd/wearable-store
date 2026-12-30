@@ -67,8 +67,8 @@ test('RLS migration forces a service policy across the private application schem
 
 test('admin shell and static application assets require a signed HttpOnly session gate',async()=>{
  const source=await readFile(new URL('../admin-server.mjs',import.meta.url),'utf8');
- assert.match(source,/createHmac\\('sha256',sessionSecret\\(decoded\\.role\\)\\)/);
- assert.match(source,/timingSafeEqual\\(expected,supplied\\)/);
+ assert.match(source,/createHmac\('sha256',sessionSecret\(decoded\.role\)\)/);
+ assert.match(source,/timingSafeEqual\(expected,supplied\)/);
  assert.doesNotMatch(source,/adminSessions/);
  assert.match(source,/HttpOnly; SameSite=Strict/);
  assert.match(source,/if\(req\.method==='GET'&&\(screen\|\|asset\)&&!session/);
