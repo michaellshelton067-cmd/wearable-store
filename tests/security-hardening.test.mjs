@@ -22,7 +22,7 @@ test('customer login limiter uses separate email and IP windows',async()=>{
  assert.equal(counts.size,3);
 });
 
-test('customer payment status route does not persist provider state or accept client capture',async()=>{
+test('customer payment polling cannot persist provider state; PayPal capture remains webhook-authoritative',async()=>{
  const source=await readFile(new URL('../storefront/app/api/checkout/payment/route.js',import.meta.url),'utf8');
  assert.doesNotMatch(source,/reconcile\s*\(/);
  assert.match(source,/\['start','capture','status'\]/);
@@ -56,9 +56,11 @@ test('RLS migration forces a service policy across the private application schem
  assert.match(source,/rolsuper\|\|role\.rolbypassrls/);
 });
 
-test('admin shell and static application assets require the HttpOnly session gate',async()=>{
+test('admin shell and static application assets require a signed HttpOnly session gate',async()=>{
  const source=await readFile(new URL('../admin-server.mjs',import.meta.url),'utf8');
- assert.match(source,/adminSessions/);
+ assert.match(source,/createHmac\\('sha256',sessionSecret\\(decoded\\.role\\)\\)/);
+ assert.match(source,/timingSafeEqual\\(expected,supplied\\)/);
+ assert.doesNotMatch(source,/adminSessions/);
  assert.match(source,/HttpOnly; SameSite=Strict/);
  assert.match(source,/if\(req\.method==='GET'&&\(screen\|\|asset\)&&!session/);
  assert.match(source,/api\/admin\/session/);
