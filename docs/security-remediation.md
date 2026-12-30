@@ -7,7 +7,7 @@ This remediation is maintained on `security/remediation-2026-12-30`, based on `d
 ## Implemented changes in this branch
 
 - Admin pages and admin JavaScript/CSS are now behind a short-lived HttpOnly server session. The unauthenticated route serves a dedicated login page. Internal catalog/editorial projections require a session.
-- Customer checkout status polling performs provider inspection only. It no longer invokes the state-reconciliation writer. The customer capture action was removed from the route. Verified webhook delivery processing remains the path that persists provider payment state.
+- Customer checkout status polling performs provider inspection only. It no longer invokes the state-reconciliation writer. A PayPal capture command may still be requested, but the response is inspection-only and cannot persist a paid state. Verified webhook delivery processing remains the path that persists provider payment state.
 - Payload media actor identity is now supplied in a short-lived HMAC-signed assertion from the trusted product service, bound to actor, product, action and expiry. Approval permission is action-bound; uploader self-approval is denied.
 - Customer login throttling now applies a per-email limit and, when explicitly configured, a per-client-IP limit. Forwarded IP values are trusted only when `CUSTOMER_TRUSTED_PROXY_HOPS` is set to a valid hop count.
 - A PostgreSQL migration enables and forces row-level security on all existing `wearable_draft` tables. The application pool sets its private service context at connection startup. Production startup rejects database roles with superuser or BYPASSRLS privileges.

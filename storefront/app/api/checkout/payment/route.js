@@ -8,7 +8,7 @@ export async function POST(request){
   const {paymentCustomer,sandboxPool,ownedOrder}=await import('../../../../lib/customer-account.mjs');
   const {customerId,origin}=await paymentCustomer(request);
   const {id,provider,action}=Object.fromEntries(new URL(request.url).searchParams);
-  if(!/^[a-f0-9-]{36}$/.test(id)||!['start','status'].includes(action))return reply({error:'Invalid request'},400);
+  if(!/^[a-f0-9-]{36}$/.test(id)||!['start','capture','status'].includes(action))return reply({error:'Invalid request'},400);
   const {gateway}=await checkoutGateway(sandboxPool());
   const pool=sandboxPool();
   if(action==='start'){
@@ -24,7 +24,10 @@ export async function POST(request){
   // a payment state. Only the verified webhook delivery processor may do that.
   const row=(await pool.query('SELECT * FROM sandbox_payments WHERE id=$1 AND customer_id=$2',[id,customerId])).rows[0];
   if(!row||!row.remote_id)return reply({error:'Sandbox payment unavailable'},404);
-  const remote=await gateway.inspect(row,false);
+  if(action==='capture'&&(row.provider!=='paypal'||row.state!=='pending'||row.expires_at<=new Date()))return reply({error:'Sandbox payment unavailable'},409);
+  // PayPal capture may be requested by the customer, but its result is not
+  // persisted here. The signed provider webhook remains the state authority.
+  const remote=await gateway.inspect(row,action==='capture');
   return reply({state:row.state,provider_state:remote.state});
  }catch{return reply({error:'Sandbox payment unavailable'},403);}
 }

@@ -16,8 +16,8 @@ test('customer login limiter uses separate email and IP windows',async()=>{
 test('customer payment status route does not persist provider state or accept client capture',async()=>{
  const source=await readFile(new URL('../storefront/app/api/checkout/payment/route.js',import.meta.url),'utf8');
  assert.doesNotMatch(source,/reconcile\s*\(/);
- assert.match(source,/\['start','status'\]/);
- assert.match(source,/gateway\.inspect\(row,false\)/);
+ assert.match(source,/\['start','capture','status'\]/);
+ assert.match(source,/gateway\.inspect\(row,action==='capture'\)/);
  assert.match(source,/state:row\.state,provider_state:remote\.state/);
 });
 
@@ -31,7 +31,7 @@ test('Payload actor and approval permission are bound to a signed short-lived as
  assert.doesNotMatch(source,/const \{actor,product,action/);
  const caller=await readFile(new URL('../src/product-assets.mjs',import.meta.url),'utf8');
  assert.match(caller,/createHmac\('sha256',secret\)/);
- assert.match(caller,/X-Product-Identity/);
+ assert.match(caller,/X-Product-Identity/);\n assert.match(caller,/actor\.can\('approval'\)/);
 });
 
 test('RLS migration forces a service policy across the private application schema',async()=>{

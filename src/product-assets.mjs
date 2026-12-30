@@ -9,6 +9,7 @@ function identityAssertion(actor,product,action,secret){
 }
 
 export async function assetRequest(product,actor,input,env=process.env){
+  if(!actor||typeof actor.id!=='string'||!actor.id||input.action==='approve'&&(!actor.can||!actor.can('approval')))throw Error('Approval permission required');
   const origin=new URL(env.PAYLOAD_INTERNAL_URL);
   const token=input.action==='derivative'&&env.PRODUCT_DERIVATIVE_TOKEN!==undefined?
     env.PRODUCT_DERIVATIVE_TOKEN:env.PRODUCT_ASSET_TOKEN;
