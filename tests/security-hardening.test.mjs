@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {customerLoginLimiter} from '../src/customer-login-limiter.mjs';
+import {isAllowedRequest} from '../src/admin-runtime.mjs';
+
+test('admin origin guard accepts the same host over HTTP or HTTPS only',()=>{
+ const host='admin.example.test:4174';
+ assert.equal(isAllowedRequest({host,origin:'https://'+host},host),true);
+ assert.equal(isAllowedRequest({host,origin:'http://'+host},host),true);
+ assert.equal(isAllowedRequest({host,origin:'https://attacker.example'},host),false);
+ assert.equal(isAllowedRequest({host:'attacker.example',origin:'https://'+host},host),false);
+});
 
 test('customer login limiter uses separate email and IP windows',async()=>{
  const counts=new Map();

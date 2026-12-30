@@ -34,5 +34,6 @@ export function isAuthorized(header,token){
  return a.length===b.length&&timingSafeEqual(a,b);
 }
 export function isAllowedRequest(headers,host){
- return typeof headers.host==='string'&&headers.host.toLowerCase()===host&&(!headers.origin||headers.origin==='http://'+host);
+ return typeof headers.host==='string'&&headers.host.toLowerCase()===host&&
+  (!headers.origin||headers.origin==='http://'+host||headers.origin==='https://'+host);
 }

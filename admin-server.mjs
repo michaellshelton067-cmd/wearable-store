@@ -4,7 +4,7 @@ import {productActor,ProductError} from './src/product-workspace.mjs';
 import {checkPaymentIP} from './src/payment-staff.mjs';
 import {CustomerError} from './src/admin-customers.mjs';
 import http from 'node:http';
-import {randomBytes} from 'node:crypto';
+import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
@@ -48,21 +48,34 @@ if(stores.products&&process.env.PRODUCT_PRIVATE_WORKER==='true'){
  },30000).unref();
 }
 const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
-const adminSessions=new Map();
+function sessionSecret(role){
+ const secret=role==='reader'?runtime.readerToken:runtime.token;
+ if(!secret)throw Error('Admin session signing key unavailable');
+ return secret;
+}
 function sessionRole(req){
  const cookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('admin_session='));
- const id=cookie?.slice('admin_session='.length);
- if(!id||!/^[a-f0-9]{64}$/.test(id))return null;
- const session=adminSessions.get(id);
- if(!session||session.expires<=Date.now()){adminSessions.delete(id);return null;}
- return session.role;
+ const value=cookie?.slice('admin_session='.length);
+ if(!value)return null;
+ const [payload,signature,...extra]=value.split('.');
+ if(!payload||!signature||extra.length||!/^[A-Za-z0-9_-]{43}$/.test(signature))return null;
+ try{
+  const decoded=JSON.parse(Buffer.from(payload,'base64url').toString('utf8'));
+  if(!decoded||!['editor','reader'].includes(decoded.role)||!Number.isSafeInteger(decoded.expires)||
+    decoded.expires<=Date.now()||decoded.expires>Date.now()+8*60*60*1000)return null;
+  const expected=createHmac('sha256',sessionSecret(decoded.role)).update(payload).digest();
+  const supplied=Buffer.from(signature,'base64url');
+  if(expected.length!==supplied.length||!timingSafeEqual(expected,supplied))return null;
+  return decoded.role;
+ }catch{return null;}
 }
 function createSession(res,req,role){
- const id=randomBytes(32).toString('hex');
- adminSessions.set(id,{role,expires:Date.now()+8*60*60*1000});
- const secure=req.headers['x-forwarded-proto']==='https'?'; Secure':'';
+ const expires=Date.now()+8*60*60*1000;
+ const payload=Buffer.from(JSON.stringify({role,expires})).toString('base64url');
+ const signature=createHmac('sha256',sessionSecret(role)).update(payload).digest('base64url');
+ const secure=runtime.privateMode||req.headers['x-forwarded-proto']==='https'?'; Secure':'';
  res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
-  'Set-Cookie':'admin_session='+id+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800'+secure});
+  'Set-Cookie':'admin_session='+payload+'.'+signature+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800'+secure});
  res.end(JSON.stringify({authenticated:true,role}));
 }
 async function body(req,limit=16384){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw Error('Request too large');parts.push(chunk);}return JSON.parse(Buffer.concat(parts).toString());}
