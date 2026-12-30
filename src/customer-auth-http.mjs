@@ -1,7 +1,8 @@
 import {loginCustomer} from './customer-auth-service.mjs';
+import {isIP} from 'node:net';
 import {revokeCustomerSession} from './customer-session.mjs';
 import {clearCustomerSessionCookie} from './customer-session-repository.mjs';
-export function customerLoginHandler({identityProvider,sessions,rateLimiter,allowedOrigin,enabled=false,register=false}){
+export function customerLoginHandler({identityProvider,sessions,rateLimiter,allowedOrigin,enabled=false,register=false,trustedProxyHops=0}){
  return async request=>{
   const reply=(body,status,headers={})=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...headers}});
   if(!enabled)return reply({error:'Unavailable'},503);
@@ -16,7 +17,13 @@ export function customerLoginHandler({identityProvider,sessions,rateLimiter,allo
    const normalized=email.trim().toLowerCase();
    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalized)||normalized.length>254)return reply({error:'Invalid credentials'},401);
    if(register&&(password.length<12||Buffer.byteLength(password)>72))return reply({error:'Use 12 or more characters, up to 72 bytes'},400);
-   if(!await rateLimiter.allow(normalized))return reply({error:'Try again later'},429);
+   let clientIp=null;
+   if(Number.isInteger(trustedProxyHops)&&trustedProxyHops>0&&trustedProxyHops<=5){
+    const chain=(request.headers.get('x-forwarded-for')||'').split(',').map(value=>value.trim()).filter(Boolean);
+    const index=chain.length-trustedProxyHops-1;
+    if(index>=0&&isIP(chain[index]))clientIp=chain[index];
+   }
+   if(!await rateLimiter.allow(normalized,clientIp))return reply({error:'Try again later'},429);
    const credentials={email:normalized,password};
    if(register)await identityProvider.register(credentials);
    const result=await loginCustomer(credentials,{identityProvider,sessions});

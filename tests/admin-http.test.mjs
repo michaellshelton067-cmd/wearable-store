@@ -120,7 +120,11 @@ test('local admin:open selects a fresh port while an older instance is listening
   const fresh=await start(new URL(old.origin).port,['--open']);
   assert.notEqual(old.origin,fresh.origin);
   assert.equal(fresh.link,fresh.origin+'/admin/products');
-  const res=await fetch(fresh.link);
+  const login=await fetch(fresh.origin+'/admin/login');assert.equal(login.status,200);
+  const auth=await fetch(fresh.origin+'/api/admin/session',{method:'POST',headers:{Authorization:'Bearer '+fresh.token,Origin:fresh.origin}});
+  assert.equal(auth.status,200);
+  const cookie=auth.headers.get('set-cookie').split(';')[0];
+  const res=await fetch(fresh.link,{headers:{Cookie:cookie}});
   assert.equal(res.status,200);
   assert.match(await res.text(),/<template id="admin-screens">/);
   const session=(origin,token)=>fetch(origin+'/api/admin/session',{headers:{Authorization:'Bearer '+token}});

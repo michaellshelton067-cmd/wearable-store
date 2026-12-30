@@ -361,3 +361,12 @@ The admin and Payload CMS use 12px interface text, 14px headings and pill-shaped
 Local Node 22 verification passed for 149 core tests, 41 storefront tests, 20 sandbox payment tests, three PostgreSQL tests, four cart database tests, the product API and browser flows for customers, payment operations and gateway settings. Storefront and Payload builds passed. Chromium checked the admin layout, form actions, reader restrictions, navigation and automated accessibility scans. Payload sign-in, dashboard shortcuts and editor layouts passed at desktop and phone widths. The connected disposable cart timed out at sign-in with Chromium 133 and passed on Chromium 158 with cookie and cross-origin protections intact.
 
 Four dependency audits found no high or critical findings. Five moderate findings remain in the Payload dependency tree. Hosted CI and external payment acceptance remain pending. This update makes no release, payment activation, infrastructure or DNS changes.
+
+
+## 2026-12-30 | Security remediation branch
+
+Created `security/remediation-2026-12-30` from `dev/full-stack-integration` after explicit user authorization to push to this public repository. No merge, deployment, DNS change, live payment activation, or production migration is authorized.
+
+Remediation work: customer checkout polling is being changed to read-only provider inspection; only verified webhook processing persists provider payment state. Product media identity is being signed by the trusted server, with approval permission bound to the action and the source uploader barred from self-approval. Login throttling is being extended with trusted-proxy-aware IP buckets. PostgreSQL RLS is being introduced as a service-only policy for the private application schema, with production startup rejecting superuser/BYPASSRLS runtime credentials. Admin shell access and static source protection are being tightened.
+
+Verification status: connector-based source edits only at this point. No local checkout or automated test execution is available through the GitHub connector. Do not claim runtime acceptance until the branch is checked out and the root, storefront, PostgreSQL, Payload-media, and payment suites pass against disposable test services. Hosted CI remains intentionally skipped per repository instructions.

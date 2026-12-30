@@ -1,6 +1,6 @@
 import config from '@payload-config'
 import {getPayload} from 'payload'
-import {createHash,timingSafeEqual} from 'node:crypto'
+import {createHash,createHmac,timingSafeEqual} from 'node:crypto'
 import sharp from 'sharp'
 
 export const dynamic='force-dynamic'
@@ -21,10 +21,23 @@ export async function POST(req:Request){
     process.env.RAILWAY_PUBLIC_DOMAIN||process.env.RAILWAY_TCP_PROXY_DOMAIN)return denied()
   if(!Number(req.headers.get('content-length'))||Number(req.headers.get('content-length'))>3000000)return denied()
   try{
-    const {actor,product,action,filename,rights,bytes,x=50,y=50,asset,content,locale,operation}=await req.json()
+    const {product:requestedProduct,action,filename,rights,bytes,x=50,y=50,asset,content,locale,operation}=await req.json()
     if(readOnly&&(action!=='derivative'||typeof asset!=='string'||!/^[a-f0-9]{64}$/.test(asset)))return denied()
-    if(typeof actor!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(actor)||
-      typeof product!=='string'||!/^prod_[a-zA-Z0-9]+$/.test(product))return denied()
+    const secret=process.env.PRODUCT_ASSET_IDENTITY_SECRET
+    const assertion=req.headers.get('x-product-identity')||''
+    const [encoded,signature,...extra]=assertion.split('.')
+    if(!secret||!/^[a-f0-9]{64}$/.test(secret)||!encoded||!signature||extra.length||
+      !/^[a-f0-9]{64}$/.test(signature))return denied()
+    const expected=createHmac('sha256',secret).update(encoded).digest()
+    const supplied=Buffer.from(signature,'hex')
+    if(expected.length!==supplied.length||!timingSafeEqual(expected,supplied))return denied()
+    const staffIdentity=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'))
+    const actor=staffIdentity.actor,product=staffIdentity.product
+    if(!staffIdentity||!Number.isSafeInteger(staffIdentity.expires)||staffIdentity.expires<Date.now()||
+      staffIdentity.expires>Date.now()+60000||staffIdentity.action!==action||
+      typeof actor!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(actor)||
+      typeof product!=='string'||product!==requestedProduct||!/^prod_[a-zA-Z0-9]+$/.test(product))return denied()
+    if(action==='approve'&&!staffIdentity.permissions?.includes('media:approve'))return denied()
     const cms=await getPayload({config})
     const collection='product-records' as const
     const find=async(identity:string)=>(await cms.find({collection,where:{identity:{equals:identity}},

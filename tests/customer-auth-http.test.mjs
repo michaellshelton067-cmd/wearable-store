@@ -28,3 +28,21 @@ test('registration validates input before provider writes and shares login throt
  assert.equal((await handler(valid)).status,429);
  assert.equal(calls,0);
 });
+
+test('login limiter receives a client IP only from an explicitly trusted proxy chain',async()=>{
+ let observed;
+ const handler=customerLoginHandler({...config,trustedProxyHops:1,
+  rateLimiter:{allow:async(email,ip)=>(observed={email,ip},true)}});
+ const valid=new Request(origin+'/login',{method:'POST',headers:{origin,'content-type':'application/json',
+  'x-forwarded-for':'203.0.113.10, 10.0.0.2'},body:JSON.stringify({email:'fixture@example.com',password:'fixture'})});
+ assert.equal((await handler(valid)).status,200);
+ assert.deepEqual(observed,{email:'fixture@example.com',ip:'203.0.113.10'});
+});
+test('untrusted forwarded headers are not used as client IPs',async()=>{
+ let observed='not-called';
+ const handler=customerLoginHandler({...config,rateLimiter:{allow:async(email,ip)=>(observed=ip,true)}});
+ const forged=new Request(origin+'/login',{method:'POST',headers:{origin,'content-type':'application/json',
+  'x-forwarded-for':'198.51.100.7'},body:JSON.stringify({email:'fixture@example.com',password:'fixture'})});
+ assert.equal((await handler(forged)).status,200);
+ assert.equal(observed,null);
+});

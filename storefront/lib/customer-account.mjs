@@ -22,7 +22,7 @@ function accountServices(){
  const pool=new pg.Pool({connectionString:CUSTOMER_DATABASE_URL,max:5,connectionTimeoutMillis:5000,statement_timeout:5000});
  pool.on('error',()=>console.error('Customer session database unavailable'));
  services={pool,identityProvider,sessions:customerSessionRepository(pool),rateLimiter:customerLoginLimiter(pool),
-  allowedOrigin:origin.origin,enabled:true};
+  allowedOrigin:origin.origin,enabled:true,trustedProxyHops:Number(process.env.CUSTOMER_TRUSTED_PROXY_HOPS||0)};
  return services;
 }
 

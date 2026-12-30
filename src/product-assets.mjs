@@ -1,14 +1,26 @@
+import {createHmac,timingSafeEqual} from 'node:crypto';
+
+function identityAssertion(actor,product,action,secret){
+  if(!secret||!/^[a-f0-9]{64}$/.test(secret))throw Error('Private staff identity is not configured');
+  const payload=Buffer.from(JSON.stringify({actor,product,action,expires:Date.now()+60000,
+    permissions:action==='approve'?['media:approve']:[]})).toString('base64url');
+  const signature=createHmac('sha256',secret).update(payload).digest('hex');
+  return payload+'.'+signature;
+}
+
 export async function assetRequest(product,actor,input,env=process.env){
   const origin=new URL(env.PAYLOAD_INTERNAL_URL);
   const token=input.action==='derivative'&&env.PRODUCT_DERIVATIVE_TOKEN!==undefined?
     env.PRODUCT_DERIVATIVE_TOKEN:env.PRODUCT_ASSET_TOKEN;
   if(!token||!/^[a-f0-9]{64}$/.test(token)||token===env.PAYLOAD_READER_KEY||
     origin.protocol!=='http:'||origin.username||origin.password||!origin.port||
-    !(/^([a-z0-9-]+\.)+railway\.internal$/.test(origin.hostname)||
+    !(/^([a-z0-9-]+\\.)+railway\\.internal$/.test(origin.hostname)||
       (env.STACK_CI_TEST==='true'&&origin.hostname==='127.0.0.1')))throw Error('Private CMS required');
+  const assertion=identityAssertion(actor.id,product,input.action,env.PRODUCT_ASSET_IDENTITY_SECRET);
   const result=await fetch(new URL('/api/product-assets',origin),{
-    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-    redirect:'error',signal:AbortSignal.timeout(20000),body:JSON.stringify({...input,actor:actor.id,product})
+    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',
+      'X-Product-Identity':assertion},
+    redirect:'error',signal:AbortSignal.timeout(20000),body:JSON.stringify({...input,product})
   });
   if(!result.ok)throw Error('Asset request rejected');
   return result.json();

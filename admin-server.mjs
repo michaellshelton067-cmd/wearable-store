@@ -4,6 +4,7 @@ import {productActor,ProductError} from './src/product-workspace.mjs';
 import {checkPaymentIP} from './src/payment-staff.mjs';
 import {CustomerError} from './src/admin-customers.mjs';
 import http from 'node:http';
+import {randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
@@ -47,6 +48,23 @@ if(stores.products&&process.env.PRODUCT_PRIVATE_WORKER==='true'){
  },30000).unref();
 }
 const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
+const adminSessions=new Map();
+function sessionRole(req){
+ const cookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('admin_session='));
+ const id=cookie?.slice('admin_session='.length);
+ if(!id||!/^[a-f0-9]{64}$/.test(id))return null;
+ const session=adminSessions.get(id);
+ if(!session||session.expires<=Date.now()){adminSessions.delete(id);return null;}
+ return session.role;
+}
+function createSession(res,req,role){
+ const id=randomBytes(32).toString('hex');
+ adminSessions.set(id,{role,expires:Date.now()+8*60*60*1000});
+ const secure=req.headers['x-forwarded-proto']==='https'?'; Secure':'';
+ res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
+  'Set-Cookie':'admin_session='+id+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800'+secure});
+ res.end(JSON.stringify({authenticated:true,role}));
+}
 async function body(req,limit=16384){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw Error('Request too large');parts.push(chunk);}return JSON.parse(Buffer.concat(parts).toString());}
 const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
  const host=runtime.hostFor(server.address().port);
@@ -54,10 +72,25 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  const path=new URL(req.url,'http://localhost').pathname;
  if(req.method==='GET'&&path==='/healthz'&&runtime.privateMode&&(req.headers.host==='healthcheck.railway.app'||isAllowedRequest(req.headers,host))){try{await stores.ping();return json(res,200,{status:'ready'});}catch{return json(res,503,{status:'unavailable'});}}
  if(!isAllowedRequest(req.headers,host))return json(res,403,{error:'Private access only'});
-const screen=adminRoute(path);
-const asset=path==='/routes.mjs'?['routes.mjs','text/javascript']:path==='/product-presets.js'?['product-presets.js','text/javascript']:path==='/seo-dashboard.js'?['seo-dashboard.js','text/javascript']:path==='/product-metadata.mjs'?['product-metadata.mjs','text/javascript']:path==='/price-rules.mjs'?['price-rules.mjs','text/javascript']:path==='/variant-rules.mjs'?['variant-rules.mjs','text/javascript']:path==='/product-editor.js'?['product-editor.js','text/javascript']:path==='/product-rules.mjs'?['product-rules.mjs','text/javascript']:path==='/products.js'?['products.js','text/javascript']:path==='/payment-operations.js'?['payment-operations.js','text/javascript']:screen?['index.html','text/html; charset=utf-8']:path==='/customers.js'?['customers.js','text/javascript']:Object.hasOwn({'/':1,'/admin.js':1,'/admin.css':1},path)?{'/':['index.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1]});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
- if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true')return json(res,200,projectDraftCatalog(await db.list()));
- if(path==='/api/internal/editorial'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true'){
+const session=sessionRole(req);
+ if(req.method==='GET'&&['/','/admin','/admin/login'].includes(path)){
+  if(session){res.writeHead(302,{Location:'/admin/products','Cache-Control':'no-store'});return res.end();}
+  res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(await readFile(new URL('./admin/login.html',import.meta.url)));
+ }
+ if(path==='/api/admin/session'&&req.method==='POST'){
+  const authenticated=adminRole(req.headers.authorization,runtime);
+  if(!authenticated||!isAllowedRequest(req.headers,host))return json(res,401,{error:'Authentication required'});
+  return createSession(res,req,authenticated);
+ }
+ const screen=adminRoute(path);
+ const asset=path==='/login.js'?['login.js','text/javascript']:path==='/login.css'?['login.css','text/css']:
+ path==='/routes.mjs'?['routes.mjs','text/javascript']:path==='/product-presets.js'?['product-presets.js','text/javascript']:path==='/seo-dashboard.js'?['seo-dashboard.js','text/javascript']:path==='/product-metadata.mjs'?['product-metadata.mjs','text/javascript']:path==='/price-rules.mjs'?['price-rules.mjs','text/javascript']:path==='/variant-rules.mjs'?['variant-rules.mjs','text/javascript']:path==='/product-editor.js'?['product-editor.js','text/javascript']:path==='/product-rules.mjs'?['product-rules.mjs','text/javascript']:path==='/products.js'?['products.js','text/javascript']:path==='/payment-operations.js'?['payment-operations.js','text/javascript']:screen?['index.html','text/html; charset=utf-8']:path==='/customers.js'?['customers.js','text/javascript']:Object.hasOwn({'/admin.js':1,'/admin.css':1},path)?{'/admin.js':['admin.js','text/javascript'],'/admin.css':['admin.css','text/css']}[path]:null;
+ if(req.method==='GET'&&(screen||asset)&&!session&&path!=='/login.js'&&path!=='/login.css'){
+  res.writeHead(302,{Location:'/admin/login','Cache-Control':'no-store'});return res.end();
+ }
+ if(req.method==='GET'&&asset){res.writeHead(200,{'Content-Type':asset[1],'Cache-Control':'no-store'});return res.end(await readFile(new URL('./admin/'+asset[0],import.meta.url)));}
+ if(path==='/api/internal/catalog'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true'){if(!session)return json(res,401,{error:'Authentication required'});return json(res,200,projectDraftCatalog(await db.list()));}
+ if(path==='/api/internal/editorial'&&req.method==='GET'&&process.env.DRAFT_CATALOG_READ_ENABLED==='true'){if(!session)return json(res,401,{error:'Authentication required'});
   const [pages,media,cms]=await Promise.all([
    editorial.list(),editorial.media.latest(),readPayloadEditorial({timeout:1500}).catch(()=>[])
   ]);
@@ -70,7 +103,7 @@ const asset=path==='/routes.mjs'?['routes.mjs','text/javascript']:path==='/produ
    return json(res,result?200:404,result||{error:'Unavailable'});
   }catch{return json(res,503,{error:'Private preview unavailable'});}
  }
- const role=adminRole(req.headers.authorization,runtime);
+ const role=adminRole(req.headers.authorization,runtime)||session;
  if(!role)return json(res,401,{error:'Admin token required'});
  if(!canAccess(role,req.method,path))return json(res,403,{error:'Read-only session'});
  if(path.startsWith('/api/admin/payments')){

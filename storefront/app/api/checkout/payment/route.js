@@ -1,5 +1,5 @@
 import {orderMode,orderCents} from '../../../../../src/order-payment.mjs';
-import {beginPayment,reconcile,paymentsEnabled} from '../../../../../src/provider-payments.mjs';
+import {beginPayment,paymentsEnabled} from '../../../../../src/provider-payments.mjs';
 import {checkoutGateway} from '../../../../../src/gateway-config.mjs';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 export async function POST(request){
@@ -8,7 +8,7 @@ export async function POST(request){
   const {paymentCustomer,sandboxPool,ownedOrder}=await import('../../../../lib/customer-account.mjs');
   const {customerId,origin}=await paymentCustomer(request);
   const {id,provider,action}=Object.fromEntries(new URL(request.url).searchParams);
-  if(!/^[a-f0-9-]{36}$/.test(id)||!['start','capture','status'].includes(action))return reply({error:'Invalid request'},400);
+  if(!/^[a-f0-9-]{36}$/.test(id)||!['start','status'].includes(action))return reply({error:'Invalid request'},400);
   const {gateway}=await checkoutGateway(sandboxPool());
   const pool=sandboxPool();
   if(action==='start'){
@@ -19,7 +19,12 @@ export async function POST(request){
     if(fresh.id!==order.medusa_order_id||orderCents(fresh)!==order.amount)throw Error('Order changed');
    }
   }
-  return reply(action==='start'?await beginPayment(pool,gateway,{id,provider,customerId,origin}):
-   await reconcile(pool,gateway,id,{customerId,capture:action==='capture'}));
+  if(action==='start')return reply(await beginPayment(pool,gateway,{id,provider,customerId,origin}));
+  // Customer polling is read-only: it may inspect the provider but never persist
+  // a payment state. Only the verified webhook delivery processor may do that.
+  const row=(await pool.query('SELECT * FROM sandbox_payments WHERE id=$1 AND customer_id=$2',[id,customerId])).rows[0];
+  if(!row||!row.remote_id)return reply({error:'Sandbox payment unavailable'},404);
+  const remote=await gateway.inspect(row,false);
+  return reply({state:row.state,provider_state:remote.state});
  }catch{return reply({error:'Sandbox payment unavailable'},403);}
 }

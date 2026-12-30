@@ -17,7 +17,7 @@ test('Payload originals and rights stay private through assignment, replacement 
   await client.connect();
   db.pathname='/wearable_product_ci';
   const stores=await openPostgresDrafts(db.href);
-  process.env.PRODUCT_ASSET_TOKEN=randomBytes(32).toString('hex');
+  process.env.PRODUCT_ASSET_TOKEN=randomBytes(32).toString('hex');\n  process.env.PRODUCT_ASSET_IDENTITY_SECRET=randomBytes(32).toString('hex');
   process.env.PAYLOAD_INTERNAL_URL='http://127.0.0.1:3096';
   const server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3096'],
     {cwd:'providers/payload',env:{...process.env,NODE_ENV:'production'},stdio:'ignore'});

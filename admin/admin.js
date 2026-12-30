@@ -16,7 +16,7 @@ function paymentProof(){
  proof.value='';
  return headers;
 }
-const api=async(path,opts={})=>{const r=await fetch('/api/admin/'+path,{...opts,headers:{...(/^(products|variants|media|editorial|catalog)([?\/]|$)/.test(path)&&$('product-staff').value?{'X-Product-Staff':$('product-staff').value.trim()}:{}),...(opts.method==='POST'&&path.startsWith('payments')&&!path.endsWith('/search')?paymentProof():{}),Authorization:'Bearer '+token,'Content-Type':'application/json'}});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};
+const api=async(path,opts={})=>{const r=await fetch('/api/admin/'+path,{...opts,headers:{...(/^(products|variants|media|editorial|catalog)([?\/]|$)/.test(path)&&$('product-staff').value?{'X-Product-Staff':$('product-staff').value.trim()}:{}),...(opts.method==='POST'&&path.startsWith('payments')&&!path.endsWith('/search')?paymentProof():{}),Authorization:token?'Bearer '+token:'','Content-Type':'application/json'}});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function render(){const q=$('search').value.toLowerCase(),f=$('finish').value;$('rows').replaceChildren();for(const v of rows.filter(v=>(!f||v.finish===f)&&`${v.sku} ${v.finish} ${v.size}`.toLowerCase().includes(q))){const tr=node('tr');for(const value of [v.sku,v.finish,v.size,v.stock_quantity??'—',fmt(v.retail_price_cents),v.gtin??'—'])tr.append(node('td',value));const cell=node('td'),btn=node('button',readOnly?'View':'Edit');btn.type='button';btn.onclick=()=>go('/admin/variants/edit?sku='+encodeURIComponent(v.sku));cell.append(btn);tr.append(cell);$('rows').append(tr);}}
 const variantFields=['gtin','stock_quantity','retail_price_cents','supplier_cost_cents','source_note'];
@@ -56,7 +56,7 @@ async function loadCatalog(){
 async function loadAudit(){const events=await api('audit');$('events').replaceChildren(...(events.length?events.map(e=>node('div',`${e.created_at} · ${e.kind} ${e.sku??e.page_id} · rev ${e.new_revision} · ${JSON.parse(e.changed_fields).join(', ')||'no field changes'}`,'event')):[node('p','No edits recorded.')]));}
 $('connect').onclick=async()=>{
  $('connect').disabled=true;
- token=$('token').value.trim();
+ token=$('token').value.trim()||'session';
  try{
   const {role}=await api('session');
   readOnly=role!=='editor';
@@ -831,3 +831,6 @@ for(const [index,container] of [...document.querySelectorAll('.art')].entries())
  }
  container.append(drawing);
 }
+
+// Reuse the short-lived HttpOnly server session after the login gate.
+if(location.pathname!=='/admin/login')queueMicrotask(()=>$('connect').click());
