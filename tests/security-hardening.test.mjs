@@ -31,7 +31,8 @@ test('Payload actor and approval permission are bound to a signed short-lived as
  assert.doesNotMatch(source,/const \{actor,product,action/);
  const caller=await readFile(new URL('../src/product-assets.mjs',import.meta.url),'utf8');
  assert.match(caller,/createHmac\('sha256',secret\)/);
- assert.match(caller,/X-Product-Identity/);\n assert.match(caller,/actor\.can\('approval'\)/);
+ assert.match(caller,/X-Product-Identity/);
+ assert.match(caller,/actor\.can\('approval'\)/);
 });
 
 test('RLS migration forces a service policy across the private application schema',async()=>{
