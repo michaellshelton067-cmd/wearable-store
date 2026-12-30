@@ -6,8 +6,16 @@ export function openDraftDb(path=':memory:') {
  const db=new DatabaseSync(path); db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS variants(sku TEXT PRIMARY KEY, finish TEXT NOT NULL, size INTEGER NOT NULL, reference_price_cents INTEGER NOT NULL, gtin TEXT UNIQUE, stock_quantity INTEGER, retail_price_cents INTEGER, supplier_cost_cents INTEGER, source_note TEXT, revision INTEGER NOT NULL DEFAULT 0, updated_at TEXT);
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, sku TEXT NOT NULL REFERENCES variants(sku), old_revision INTEGER NOT NULL, new_revision INTEGER NOT NULL, changed_fields TEXT NOT NULL, created_at TEXT NOT NULL);`);
- const seed=db.prepare('INSERT OR IGNORE INTO variants(sku,finish,size,reference_price_cents) VALUES(?,?,?,?)');
- db.exec('BEGIN'); try{for(const v of catalog)seed.run(v.sku,v.finish,v.size,v.unit_price_cents);db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}
+ // Remove the retired Oura Ring 5 catalogue from existing local draft databases.
+ // Keep unrelated SKU records and their audit history intact.
+ db.exec('BEGIN IMMEDIATE');
+ try {
+  db.exec("DELETE FROM audit WHERE sku IN (SELECT sku FROM variants WHERE sku LIKE 'OR5-%')");
+  db.exec("DELETE FROM variants WHERE sku LIKE 'OR5-%'");
+  const seed=db.prepare('INSERT OR IGNORE INTO variants(sku,finish,size,reference_price_cents) VALUES(?,?,?,?)');
+  for(const v of catalog)seed.run(v.sku,v.finish,v.size,v.unit_price_cents);
+  db.exec('COMMIT');
+ } catch(e) { db.exec('ROLLBACK'); db.close(); throw e; }
  const get=sku=>db.prepare('SELECT * FROM variants WHERE sku=?').get(sku);
  const list=()=>db.prepare('SELECT * FROM variants ORDER BY finish,size').all();
  function update(sku,patch){
