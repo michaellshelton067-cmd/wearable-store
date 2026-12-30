@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {customerLoginLimiter} from '../src/customer-login-limiter.mjs';
 import {isAllowedRequest} from '../src/admin-runtime.mjs';
+import {isPrivatePayloadOrigin} from '../src/product-assets.mjs';
 
 test('admin origin guard accepts the same host over HTTP or HTTPS only',()=>{
  const host='admin.example.test:4174';
@@ -10,6 +11,14 @@ test('admin origin guard accepts the same host over HTTP or HTTPS only',()=>{
  assert.equal(isAllowedRequest({host,origin:'http://'+host},host),true);
  assert.equal(isAllowedRequest({host,origin:'https://attacker.example'},host),false);
  assert.equal(isAllowedRequest({host:'attacker.example',origin:'https://'+host},host),false);
+});
+
+test('Payload requests are restricted to the private Railway service or disposable loopback',()=>{
+ assert.equal(isPrivatePayloadOrigin(new URL('http://payload.railway.internal:3000'),{}),true);
+ assert.equal(isPrivatePayloadOrigin(new URL('https://payload.railway.internal:3000'),{}),false);
+ assert.equal(isPrivatePayloadOrigin(new URL('http://payload.example.com:3000'),{}),false);
+ assert.equal(isPrivatePayloadOrigin(new URL('http://127.0.0.1:3096'),{STACK_CI_TEST:'true'}),true);
+ assert.equal(isPrivatePayloadOrigin(new URL('http://127.0.0.1:3096'),{}),false);
 });
 
 test('customer login limiter uses separate email and IP windows',async()=>{

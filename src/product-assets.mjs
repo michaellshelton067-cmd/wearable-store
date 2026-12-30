@@ -8,15 +8,19 @@ function identityAssertion(actor,product,action,secret){
   return payload+'.'+signature;
 }
 
+export function isPrivatePayloadOrigin(origin,env=process.env){
+  return origin instanceof URL&&origin.protocol==='http:'&&!origin.username&&!origin.password&&!!origin.port&&
+    (/^([a-z0-9-]+\.)+railway\.internal$/.test(origin.hostname)||
+      (env.STACK_CI_TEST==='true'&&origin.hostname==='127.0.0.1'));
+}
+
 export async function assetRequest(product,actor,input,env=process.env){
   if(!actor||typeof actor.id!=='string'||!actor.id||input.action==='approve'&&(!actor.can||!actor.can('approval')))throw Error('Approval permission required');
   const origin=new URL(env.PAYLOAD_INTERNAL_URL);
   const token=input.action==='derivative'&&env.PRODUCT_DERIVATIVE_TOKEN!==undefined?
     env.PRODUCT_DERIVATIVE_TOKEN:env.PRODUCT_ASSET_TOKEN;
   if(!token||!/^[a-f0-9]{64}$/.test(token)||token===env.PAYLOAD_READER_KEY||
-    origin.protocol!=='http:'||origin.username||origin.password||!origin.port||
-    !(/^([a-z0-9-]+\\.)+railway\\.internal$/.test(origin.hostname)||
-      (env.STACK_CI_TEST==='true'&&origin.hostname==='127.0.0.1')))throw Error('Private CMS required');
+    !isPrivatePayloadOrigin(origin,env))throw Error('Private CMS required');
   const assertion=identityAssertion(actor.id,product,input.action,env.PRODUCT_ASSET_IDENTITY_SECRET);
   const result=await fetch(new URL('/api/product-assets',origin),{
     method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',
