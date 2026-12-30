@@ -60,7 +60,9 @@ test('RLS migration forces a service policy across the private application schem
  assert.match(sql,/current_setting\(''app.actor_role'',true\) = ''service''/);
  assert.match(sql,/pg_tables WHERE schemaname='wearable_draft'/);
  const source=await readFile(new URL('../src/postgres-drafts.mjs',import.meta.url),'utf8');
- assert.match(source,/002-security-rls\.sql/);
+ assert.doesNotMatch(source,/002-security-rls\.sql/);
+ assert.match(source,/relforcerowsecurity/);
+ assert.match(source,/service_policy/);
  assert.match(source,/options:'-c app\.actor_role=service'/);
  assert.match(source,/rolsuper\|\|role\.rolbypassrls/);
 });
