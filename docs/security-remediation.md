@@ -16,6 +16,7 @@ This remediation is maintained on `security/remediation-2026-12-30`, based on `d
 
 - Set the same random 32-byte hex `PRODUCT_ASSET_IDENTITY_SECRET` in the trusted product service and private Payload service. Do not expose it to browsers.
 - Set `CUSTOMER_TRUSTED_PROXY_HOPS` only to the exact number of trusted reverse proxies in front of the customer login endpoint. Leave unset if the proxy chain is not known.
+- Apply `db/customer-login-limits.sql` to the customer-authentication database during a separately approved migration window before enabling customer login/registration with this limiter. The checked-in migration helper is restricted to disposable local CI databases; do not run it against production.
 - The runtime PostgreSQL role must be non-superuser and must not have BYPASSRLS. Confirm its table ownership/privileges and apply the migration only through an approved migration window. The RLS service context is a backend trust boundary, not a substitute for parameterized SQL or per-customer authorization.
 - Admin sessions are signed, eight-hour HttpOnly cookies derived from the editor or reader access token. They work across replicas sharing the same token and are invalidated by token rotation; private-mode cookies are always Secure.
 

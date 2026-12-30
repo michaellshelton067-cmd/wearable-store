@@ -34,7 +34,7 @@ test('login limiter receives a client IP only from an explicitly trusted proxy c
  const handler=customerLoginHandler({...config,trustedProxyHops:1,
   rateLimiter:{allow:async(email,ip)=>(observed={email,ip},true)}});
  const valid=new Request(origin+'/login',{method:'POST',headers:{origin,'content-type':'application/json',
-  'x-forwarded-for':'203.0.113.10, 10.0.0.2'},body:JSON.stringify({email:'fixture@example.com',password:'fixture'})});
+  'x-forwarded-for':'198.51.100.99, 203.0.113.10, 10.0.0.2'},body:JSON.stringify({email:'fixture@example.com',password:'fixture'})});
  assert.equal((await handler(valid)).status,200);
  assert.deepEqual(observed,{email:'fixture@example.com',ip:'203.0.113.10'});
 });
