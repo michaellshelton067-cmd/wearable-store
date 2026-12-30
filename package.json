@@ -14,7 +14,8 @@
     "test:postgres": "node --test tests/postgres.integration.mjs",
     "start": "node admin-server.mjs",
     "migrate:neon": "node scripts/migrate-neon.mjs",
-    "test:neon-copy": "node --test tests/neon-copy.integration.mjs"
+    "test:neon-copy": "node --test tests/neon-copy.integration.mjs",
+    "migrate:draft-schema": "node scripts/migrate-draft-schema.mjs --apply"
   },
   "dependencies": {
     "pg": "8.16.3"
