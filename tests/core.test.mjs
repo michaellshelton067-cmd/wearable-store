@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
 import {catalog,quote} from '../src/commerce.mjs';
 import {selection,readiness,productGroupDraft,validGtin,contribution,pageMetadata} from '../src/catalog-intelligence.mjs';
 import {openDraftDb} from '../src/draft-db.mjs';
@@ -7,8 +8,46 @@ import {openEditorial,workspaceStatus} from '../src/workspace.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-test('48 unique variants and draft-only quotes',()=>{assert.equal(catalog.length,48);assert.equal(new Set(catalog.map(v=>v.sku)).size,48);const q=quote({items:[{id:'gold',size:6,qty:1,price:1},{id:'gold',size:6,qty:2},{id:'black',size:13,qty:1}]});assert.equal(q.subtotal_cents,189600);assert.equal(q.checkout_available,false);assert.throws(()=>quote({items:[{id:'gold',size:5,qty:1}]}));});
-test('SEO and catalog remain unpublished',()=>{assert.equal(selection('gold','10').selected,10);assert.equal(selection('gold','5').selected,null);assert.equal(pageMetadata('gold').robots.index,false);const r=readiness();assert.equal(r.eligible_count,0);assert.equal(r.rows.length,48);assert.ok(r.rows.every(x=>x.gtin===null&&!x.eligible));assert.ok(productGroupDraft().hasVariant.every(x=>!x.offers&&!x.gtin));});
-test('GTIN and contribution checks',()=>{assert.equal(validGtin('4006381333931'),true);assert.equal(validGtin('4006381333932'),false);assert.equal(validGtin('00000000'),false);assert.equal(contribution({price_cents:39900,cost_cents:28000,shipping_cents:1000,fees_cents:1200,ads_cents:4000,returns_reserve_cents:0}).contribution_cents,5700);});
-test('persistent draft edits, source checks, audit and revision conflict',()=>{const dir=mkdtempSync(join(tmpdir(),'wearable-'));const file=join(dir,'db.sqlite');let db=openDraftDb(file);try{const sku=db.list()[0].sku;assert.throws(()=>db.update(sku,{revision:0,stock_quantity:3}),/source/i);db.update(sku,{revision:0,stock_quantity:0,source_note:'Synthetic test'});assert.throws(()=>db.update(sku,{revision:0,stock_quantity:4}),/conflict/i);db.close();db=openDraftDb(file);assert.equal(db.get(sku).stock_quantity,0);assert.equal(db.audit().length,1);assert.equal(db.overview().publication_enabled,false);}finally{db.close();rmSync(dir,{recursive:true,force:true});}});
-test('editorial and readiness cannot publish',()=>{const ed=openEditorial();const db=openDraftDb();try{ed.update('gold',{revision:0,title:'Test title',description:'Test description',review_note:'Synthetic test'});assert.throws(()=>ed.update('gold',{revision:1,indexing_enabled:true}),/invalid/i);const w=workspaceStatus(db.list(),ed.list());assert.equal(w.total,48);assert.equal(w.editorial_filled,1);assert.equal(w.publication_enabled,false);assert.equal(w.checkout_enabled,false);}finally{ed.close();db.close();}});
+
+test('retired product catalogue is empty and quotes reject removed variants',()=>{
+ assert.equal(catalog.length,0);
+ assert.equal(quote,quote);
+ assert.throws(()=>quote({items:[{id:'gold',size:6,qty:1}]}),/Unknown variant/);
+});
+test('SEO and product-group output contain no retired products',()=>{
+ assert.equal(selection('gold','10'),null);
+ assert.equal(pageMetadata('gold'),null);
+ const r=readiness();assert.equal(r.catalog_count,0);assert.equal(r.finishes,0);assert.equal(r.rows.length,0);
+ assert.equal(productGroupDraft().hasVariant.length,0);
+});
+test('GTIN and contribution checks remain available',()=>{
+ assert.equal(validGtin('4006381333931'),true);
+ assert.equal(validGtin('4006381333932'),false);
+ assert.equal(validGtin('00000000'),false);
+ assert.equal(contribution({price_cents:39900,cost_cents:28000,shipping_cents:1000,fees_cents:1200,ads_cents:4000,returns_reserve_cents:0}).contribution_cents,5700);
+});
+test('opening an existing draft database removes retired OR5 variants and keeps unrelated records',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'wearable-cleanup-'));const file=join(dir,'db.sqlite');
+ const legacy=new DatabaseSync(file);
+ legacy.exec(`PRAGMA foreign_keys=ON;
+ CREATE TABLE variants(sku TEXT PRIMARY KEY, finish TEXT NOT NULL, size INTEGER NOT NULL, reference_price_cents INTEGER NOT NULL, gtin TEXT UNIQUE, stock_quantity INTEGER, retail_price_cents INTEGER, supplier_cost_cents INTEGER, source_note TEXT, revision INTEGER NOT NULL DEFAULT 0, updated_at TEXT);
+ CREATE TABLE audit(id INTEGER PRIMARY KEY, sku TEXT NOT NULL REFERENCES variants(sku), old_revision INTEGER NOT NULL, new_revision INTEGER NOT NULL, changed_fields TEXT NOT NULL, created_at TEXT NOT NULL);
+ INSERT INTO variants(sku,finish,size,reference_price_cents) VALUES('OR5-GOLD-6','Gold',6,49900),('OTHER-ITEM-1','Other item',1,1000);
+ INSERT INTO audit(sku,old_revision,new_revision,changed_fields,created_at) VALUES('OR5-GOLD-6',0,1,'["stock_quantity"]','2026-01-01T00:00:00.000Z'),('OTHER-ITEM-1',0,1,'["stock_quantity"]','2026-01-01T00:00:00.000Z');`);
+ legacy.close();
+ const db=openDraftDb(file);
+ try{
+  assert.deepEqual(db.list().map(v=>v.sku),['OTHER-ITEM-1']);
+  assert.deepEqual(db.audit().map(v=>v.sku),['OTHER-ITEM-1']);
+  assert.equal(db.overview().count,1);
+ }finally{db.close();rmSync(dir,{recursive:true,force:true});}
+});
+test('editorial workspace and readiness remain private and unpublished',()=>{
+ const ed=openEditorial();const db=openDraftDb();
+ try{
+  assert.equal(ed.list().length,0);
+  const w=workspaceStatus(db.list(),ed.list());
+  assert.equal(w.total,0);assert.equal(w.editorial_count,0);
+  assert.equal(w.publication_enabled,false);assert.equal(w.checkout_enabled,false);
+ }finally{ed.close();db.close();}
+});
