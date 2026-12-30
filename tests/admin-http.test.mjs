@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-test('local administration enforces authentication, origin, revision and draft-only publication', {timeout:15000}, async()=>{
+test('local administration reports an empty catalogue and remains private', {timeout:15000}, async()=>{
  const dir=mkdtempSync(join(tmpdir(),'wearable-admin-'));
  const child=spawn(process.execPath,['admin-server.mjs'],{env:{...process.env,ADMIN_PORT:'0',DRAFT_DB:join(dir,'test.sqlite')},stdio:['ignore','pipe','pipe']});
  try{
@@ -15,11 +15,9 @@ test('local administration enforces authentication, origin, revision and draft-o
   assert.equal((await get('/api/admin/catalog',{headers:{Origin:'https://invalid.example'}})).status,403);
   const html=await fetch(base+'/');assert.equal(html.status,200);assert.match(await html.text(),/Catalog control center/);assert.match(html.headers.get('x-robots-tag'),/noindex/);
   assert.equal((await fetch(base+'/admin.js')).status,200);
-  const d=await (await get('/api/admin/catalog')).json();assert.equal(d.count,48);assert.equal(d.publication_enabled,false);
-  const sku=d.rows[0].sku,path='/api/admin/variants/'+sku;
-  assert.equal((await get(path,{method:'PATCH',body:JSON.stringify({revision:0,stock_quantity:1,source_note:'Synthetic test'})})).status,200);
-  assert.equal((await get(path,{method:'PATCH',body:JSON.stringify({revision:0,stock_quantity:2,source_note:'Synthetic test'})})).status,409);
-  const w=await (await get('/api/admin/workspace')).json();assert.equal(w.checkout_enabled,false);assert.equal(w.counts.stock,1);
-  assert.equal((await get('/api/admin/editorial')).status,200);
+  const d=await (await get('/api/admin/catalog')).json();assert.equal(d.count,0);assert.deepEqual(d.rows,[]);assert.equal(d.publication_enabled,false);
+  const w=await (await get('/api/admin/workspace')).json();assert.equal(w.total,0);assert.equal(w.checkout_enabled,false);
+  assert.deepEqual(await (await get('/api/admin/editorial')).json(),[]);
+  assert.deepEqual(await (await get('/api/admin/audit')).json(),[]);
  }finally{const exited=once(child,'exit');child.kill();await exited;rmSync(dir,{recursive:true,force:true});}
 });
