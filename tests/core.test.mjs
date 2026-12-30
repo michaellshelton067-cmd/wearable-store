@@ -11,7 +11,6 @@ import {join} from 'node:path';
 
 test('retired product catalogue is empty and quotes reject removed variants',()=>{
  assert.equal(catalog.length,0);
- assert.equal(quote,quote);
  assert.throws(()=>quote({items:[{id:'gold',size:6,qty:1}]}),/Unknown variant/);
 });
 test('SEO and product-group output contain no retired products',()=>{
